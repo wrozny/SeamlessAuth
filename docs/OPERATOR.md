@@ -7,6 +7,14 @@
 3. **Register the names of all operators first.** An unprotected operator name gives a stranger full control of the server.
 4. Ask the other players to join and set their passwords.
 
+## Updating the mod
+
+Version 1.0.0 and later versions that can change passwords use different packets. Update the server and the clients together: a player with the other version of the mod cannot join. Players without the mod are not affected. Accounts and saved passwords stay.
+
+## Changing a password
+
+Players with the mod change their password in **Mods → Seamless Auth → Config** while logged in. A player without the mod needs `/seamlessauth unlock` and a new registration.
+
 ## Unlocking a player
 
 When a player has lost their password or deleted their game installation:
@@ -57,8 +65,19 @@ The file is `config/seamlessauth-server.toml`. Restart the server after changing
 | `pbkdf2Iterations` | `210000` | cost of hashing |
 | `adminPermissionLevel` | `3` | operator level required for the commands |
 | `requireClientMod` | `false` | `true` admits only players with the mod |
+| `forceSeamlessLogin` | `false` | `true` checks the saved password while connecting; see below |
 | `sameIpTakeover` | `true` | after a lost connection, a player returns at once if they have the same IP |
 | `enableInOnlineMode` | `false` | requires passwords with `online-mode=true` too |
+
+**`forceSeamlessLogin = true`** is the strictest mode. The server checks the password before the player enters the world, so a player either joins normally or is disconnected at once:
+
+- a name with the right saved password joins straight away, in the place where the player left the game;
+- a name whose password is not saved in this Minecraft installation is refused, and never appears on the server;
+- a new name gets a password automatically. To decide who may take new names, use the whitelist;
+- a client without the mod is refused, and there is no `/login` or `/register`;
+- a refused connection cannot disconnect the owner of the name. The owner can return at once after a lost connection, from any address.
+
+To play from another computer, copy `seamlessauth/client/credentials.json` there, or unlock the name with `/seamlessauth unlock <name>`. If the server's key or address has changed, the game asks whether to trust it before sending the password.
 
 **Tunnel or proxy** (such as playit.gg, ngrok, Velocity): the server then sees all players under one address. If it is the address of the same computer, the mod adjusts the limits by itself. If the tunnel runs on another machine, set `failuresPerIp = 0`, `registrationsPerIp = 0` and `sameIpTakeover = false`.
 
@@ -66,7 +85,7 @@ The file is `config/seamlessauth-server.toml`. Restart the server after changing
 
 - **The password of a player without the mod travels over the network in plain text**, because offline mode does not encrypt the connection. The client mod encrypts the password. `requireClientMod = true` removes this problem completely.
 - **The connection is still not encrypted after login.** Someone who controls the network between the player and the server can take over an ongoing session, although they will not learn the password of a client with the mod. A VPN such as WireGuard or Tailscale gives full protection.
-- **Someone who joins under another player's name without the password briefly sees the place where the character stands**, until they are disconnected. They also see system messages, such as who joined the server. They do not see the inventory or player chat, including private messages, and cannot do anything.
+- **Everyone waits at the world spawn until login**, and returns to the place where they left the game right after it. Someone who joins under another player's name therefore does not learn where the character stands. They do see the surroundings of the spawn and system messages, such as who joined the server. They do not see the inventory or player chat, including private messages, and cannot do anything.
 - **Anyone who copies a player's `credentials.json` can log in as that player.**
 - The mod has not had an external security audit.
 

@@ -28,10 +28,10 @@ final class AuthCommands {
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         // Greedy arguments accept every character. The word type would reject passwords with "!" or "ą".
-        dispatcher.register(Commands.literal("login")
+        dispatcher.register(Commands.literal("login").requires(source -> !ServerConfig.FORCE_SEAMLESS_LOGIN.get())
                 .then(Commands.argument(PasswordArguments.LOGIN, StringArgumentType.greedyString())
                         .executes(AuthCommands::login)));
-        dispatcher.register(Commands.literal("register")
+        dispatcher.register(Commands.literal("register").requires(source -> !ServerConfig.FORCE_SEAMLESS_LOGIN.get())
                 .then(Commands.argument(PasswordArguments.REGISTER, StringArgumentType.greedyString())
                         .executes(AuthCommands::registerAccount)));
 

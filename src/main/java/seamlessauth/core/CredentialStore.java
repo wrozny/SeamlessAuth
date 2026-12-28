@@ -5,7 +5,9 @@ import com.google.gson.GsonBuilder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -30,6 +32,19 @@ public final class CredentialStore {
         NEW_ADDRESS,
         /** This address used to have another key: it was reinstalled, or someone is impersonating it. */
         KEY_CHANGED
+    }
+
+    /** One saved password, for display. The player name is in lower case. */
+    public record Saved(String serverId, List<String> addresses, String playerName, String password) {
+        public boolean belongsTo(byte[] serverKey, String name) {
+            return serverId.equals(id(serverKey)) && playerName.equals(AccountStore.key(name));
+        }
+
+        /** Keeps the password out of logs. */
+        @Override
+        public String toString() {
+            return "Saved[" + playerName + " at " + addresses + "]";
+        }
     }
 
     private final Path file;
@@ -85,7 +100,25 @@ public final class CredentialStore {
         return Optional.ofNullable(account.password != null ? account.password : account.pending);
     }
 
-    /** Must be called before a registration is sent, so that a crash cannot lose the only copy. */
+    /** A new password whose change the server never confirmed. It may or may not have replaced the old one. */
+    public synchronized Optional<String> pending(byte[] serverKey, String playerName) {
+        StoredServer server = data.servers.get(id(serverKey));
+        StoredAccount account = server == null ? null : server.accounts.get(AccountStore.key(playerName));
+        return account == null ? Optional.empty() : Optional.ofNullable(account.pending);
+    }
+
+    public synchronized List<Saved> all() {
+        List<Saved> all = new ArrayList<>();
+        data.servers.forEach((id, server) -> server.accounts.forEach((name, account) -> {
+            String password = account.password != null ? account.password : account.pending;
+            if (password != null) {
+                all.add(new Saved(id, List.copyOf(server.addresses), name, password));
+            }
+        }));
+        return all;
+    }
+
+    /** Must be called before a registration or change is sent, so that a crash cannot lose the only copy. */
     public synchronized void savePending(byte[] serverKey, String playerName, String password) throws IOException {
         account(serverKey, playerName).pending = password;
         save();

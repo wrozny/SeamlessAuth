@@ -1,5 +1,6 @@
 package seamlessauth.server;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -7,6 +8,7 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -16,10 +18,15 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,6 +35,7 @@ import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerNegotiationEvent;
@@ -49,6 +57,7 @@ import seamlessauth.core.NameClaims;
 import seamlessauth.core.PasswordHasher;
 import seamlessauth.core.Passwords;
 import seamlessauth.core.ServerIdentity;
+import seamlessauth.net.LoginExchange;
 import seamlessauth.net.Network;
 
 /** The server half: decides who may use which name. Does nothing in single-player and LAN worlds. */
@@ -72,6 +81,8 @@ public final class ServerAuth {
 
     @Nullable private volatile Running running;
     private int ticks;
+    /** Whoever the game is placing in the world right now. */
+    @Nullable private AuthSession joining;
 
     private ServerAuth() {}
 
@@ -155,6 +166,10 @@ public final class ServerAuth {
             refuse(connection, Messages.INTERNAL_ERROR.error());
             return;
         }
+        if (ServerConfig.FORCE_SEAMLESS_LOGIN.get()) {
+            startLoginExchange(current, event, session);
+            return;
+        }
         Optional<AuthSession> owner = current.claims.owner(name);
         if (owner.isPresent() && !(ServerConfig.SAME_IP_TAKEOVER.get() && session.sharesAddressWith(owner.get()))) {
             LOGGER.warn("Refused a second connection as {} from {}", name, connection.getRemoteAddress());
@@ -178,6 +193,16 @@ public final class ServerAuth {
      * anyone could cause that on purpose, without a password.
      */
     private static void replaceEarlier(Running current, PlayerNegotiationEvent event, AuthSession session, List<AuthSession> earlier) {
+        closeEarlier(session, earlier);
+        session.playerId = UUIDUtil.getOrCreatePlayerUUID(event.getProfile());
+        if (current.server.getPlayerList().getPlayer(session.playerId) != null) {
+            session.admission = new CompletableFuture<>();
+            event.enqueueWork(session.admission);
+            holdUntilAlone(current, session);
+        }
+    }
+
+    private static void closeEarlier(AuthSession session, List<AuthSession> earlier) {
         for (AuthSession other : earlier) {
             // To the game, a name in another letter case is another player. The first of them to log in gets the name.
             if (other.name.equals(session.name)) {
@@ -188,13 +213,11 @@ public final class ServerAuth {
                 }
             }
         }
-        session.playerId = UUIDUtil.getOrCreatePlayerUUID(event.getProfile());
-        if (current.server.getPlayerList().getPlayer(session.playerId) != null) {
-            session.arrivedAt = System.nanoTime();
-            session.admission = new CompletableFuture<>();
-            event.enqueueWork(session.admission);
-            current.arriving.add(session);
-        }
+    }
+
+    private static void holdUntilAlone(Running current, AuthSession session) {
+        session.arrivedAt = System.nanoTime();
+        current.arriving.add(session);
     }
 
     private static void admitArriving(Running current, long now) {
@@ -208,6 +231,112 @@ public final class ServerAuth {
                 previous.connection.connection.disconnect(DUPLICATE_LOGIN);
             }
         }
+    }
+
+    // ---- forceSeamlessLogin: the password is checked before the player exists ----
+
+    /** Until the password is confirmed, the connection does not claim the name, so it cannot affect its owner. */
+    private static void startLoginExchange(Running current, PlayerNegotiationEvent event, AuthSession session) {
+        session.playerId = UUIDUtil.getOrCreatePlayerUUID(event.getProfile());
+        // The game checks this only after the negotiation, when a banned player would already have an account.
+        Component ban = current.server.getPlayerList().canPlayerLogin(session.connection.getRemoteAddress(),
+                new GameProfile(session.playerId, session.name));
+        if (ban != null) {
+            session.disconnect(ban);
+            return;
+        }
+        session.connection.channel().closeFuture().addListener(future -> {
+            current.claims.leave(session.name, session);
+            current.arriving.remove(session);
+        });
+        session.admission = new CompletableFuture<>();
+        event.enqueueWork(session.admission);
+        session.hasClientMod = true;
+        session.handshake = new Handshake.Server(current.identity, session.name, current.accounts.find(session.name).isPresent());
+        LoginExchange.ask(session.connection, session.nextQuestion(), session.handshake.hello());
+    }
+
+    /** Called on the network thread. A null answer comes from a client without the mod. */
+    void onLoginAnswer(AuthSession session, @Nullable LoginExchange.Answer answer) {
+        Running current = running;
+        if (current != null) {
+            current.server.execute(() -> {
+                if (session.connection.isConnected()) {
+                    handleLoginAnswer(current, session, answer);
+                }
+            });
+        }
+    }
+
+    private void handleLoginAnswer(Running current, AuthSession session, @Nullable LoginExchange.Answer answer) {
+        if (answer == null) {
+            session.disconnect(Messages.CLIENT_MOD_REQUIRED.error());
+            return;
+        }
+        switch (answer.kind()) {
+            case REQUEST -> {
+                if (session.verified) {
+                    session.disconnect(Messages.INTERNAL_ERROR.error());
+                } else {
+                    checkBeforeJoining(current, session, answer.sealed());
+                }
+            }
+            case DONE -> {
+                if (session.verified) {
+                    admit(current, session);
+                } else {
+                    session.disconnect(Messages.NO_SAVED_PASSWORD.error());
+                }
+            }
+            case NO_PASSWORD -> {
+                LOGGER.info("Refused {} from {}: no saved password", session.name, session.connection.getRemoteAddress());
+                session.disconnect(Messages.NO_SAVED_PASSWORD.error());
+            }
+            case DECLINED -> session.disconnect(Messages.LOGIN_DECLINED.error());
+        }
+    }
+
+    private void checkBeforeJoining(Running current, AuthSession session, Handshake.Sealed sealed) {
+        runAttempt(current, session, () -> {
+            Handshake.Opened opened = session.handshake.open(sealed);
+            Handshake.Request request = opened.request();
+            if (request.operation() == Handshake.Operation.CHANGE) {
+                throw new GeneralSecurityException("Unexpected operation");
+            }
+            AuthStatus status = check(current, session, request.operation() == Handshake.Operation.REGISTER, request.password());
+            return new Attempt(status, opened.sealReply(status));
+        }, attempt -> {
+            if (attempt.status.isSuccess()) {
+                session.verified = true;
+                if (attempt.status == AuthStatus.REGISTERED) {
+                    LOGGER.info("{} registered", session.name);
+                }
+            } else {
+                LOGGER.warn("Refused a password for {} from {}: {}", session.name, session.connection.getRemoteAddress(), attempt.status);
+                if (attempt.status == AuthStatus.THROTTLED || ++session.failures >= ServerConfig.ATTEMPTS_PER_CONNECTION.get()) {
+                    session.disconnect(Messages.THROTTLED.error());
+                    return;
+                }
+            }
+            LoginExchange.ask(session.connection, session.nextQuestion(), attempt.sealedReply);
+        });
+    }
+
+    private static void admit(Running current, AuthSession session) {
+        // An operator may have unlocked the name in the meantime.
+        if (current.accounts.find(session.name).isEmpty()) {
+            session.disconnect(Messages.RESET_BY_OPERATOR.text());
+            return;
+        }
+        List<AuthSession> earlier = current.claims.takeOver(session.name, session);
+        if (!session.connection.isConnected()) {
+            // It closed just now, and the listener that gives up the name may have run already.
+            current.claims.leave(session.name, session);
+            return;
+        }
+        session.markAuthenticated();
+        closeEarlier(session, earlier);
+        holdUntilAlone(current, session);
     }
 
     private static void refuse(Connection connection, Component reason) {
@@ -227,13 +356,18 @@ public final class ServerAuth {
             player.connection.disconnect(Messages.INTERNAL_ERROR.error());
             return;
         }
-        long now = System.nanoTime();
         session.player = player;
+        if (session.isAuthenticated()) {
+            LOGGER.info("{} logged in", session.name);
+            return;
+        }
+        long now = System.nanoTime();
         session.anchor = anchorOf(player);
         session.joinedAt = now;
         session.lastPromptAt = now;
         session.hasClientMod = Network.CHANNEL.isRemotePresent(session.connection);
         current.waiting.add(session);
+        hide(current, player);
 
         if (session.hasClientMod) {
             boolean registered = current.accounts.find(session.name).isPresent();
@@ -255,6 +389,7 @@ public final class ServerAuth {
             if (session != null) {
                 session.player = player;
                 session.anchor = anchorOf(player);
+                player.blocksBuilding = session.isAuthenticated();
             }
         }
     }
@@ -266,18 +401,29 @@ public final class ServerAuth {
         Running current = enforcing();
         AuthSession session = AuthSession.of(player);
         if (current == null || session == null || session.handshake == null
-                || session.isAuthenticated() || session.attemptRunning) {
+                || session.attemptRunning) {
             return;
         }
+        boolean loggedIn = session.isAuthenticated();
         runAttempt(current, session, () -> {
             Handshake.Opened opened = session.handshake.open(sealed);
             Handshake.Request request = opened.request();
-            AuthStatus status = check(current, session, request.register(), request.password());
+            boolean change = request.operation() == Handshake.Operation.CHANGE;
+            if (change != loggedIn) {
+                throw new GeneralSecurityException("Unexpected operation");
+            }
+            AuthStatus status = change
+                    ? changePassword(current, session, request.password(), request.newPassword())
+                    : check(current, session, request.operation() == Handshake.Operation.REGISTER, request.password());
             return new Attempt(status, opened.sealReply(status));
         }, attempt -> {
             Network.CHANNEL.sendTo(new Network.ReplyPacket(attempt.sealedReply), session.connection,
                     NetworkDirection.PLAY_TO_CLIENT);
-            finish(current, session, attempt.status);
+            if (loggedIn) {
+                finishChange(session, attempt.status);
+            } else {
+                finish(current, session, attempt.status);
+            }
         });
     }
 
@@ -314,11 +460,11 @@ public final class ServerAuth {
                     attempt = task.run();
                 } catch (GeneralSecurityException e) {
                     LOGGER.warn("Undecryptable login request for {} from {}", session.name, session.connection.getRemoteAddress());
-                    current.server.execute(() -> session.player.connection.disconnect(Messages.INTERNAL_ERROR.error()));
+                    current.server.execute(() -> session.disconnect(Messages.INTERNAL_ERROR.error()));
                     return;
                 } catch (IOException | RuntimeException e) {
                     LOGGER.error("Login attempt of {} failed", session.name, e);
-                    current.server.execute(() -> session.player.connection.disconnect(Messages.INTERNAL_ERROR.error()));
+                    current.server.execute(() -> session.disconnect(Messages.INTERNAL_ERROR.error()));
                     return;
                 }
                 current.server.execute(() -> {
@@ -332,7 +478,7 @@ public final class ServerAuth {
             session.attemptRunning = false;
             if (session.hasClientMod) {
                 // The client is waiting for an encrypted reply that cannot be produced, so let it start over.
-                session.player.connection.disconnect(Messages.BUSY.error());
+                session.disconnect(Messages.BUSY.error());
             } else {
                 session.player.sendSystemMessage(Messages.BUSY.error());
             }
@@ -373,9 +519,44 @@ public final class ServerAuth {
             return AuthStatus.BAD_PASSWORD;
         }
         if (current.hasher.needsRehash(account.get().hash())) {
-            current.accounts.upgradeHash(account.get(), current.hasher.hash(password));
+            current.accounts.replaceHash(account.get(), current.hasher.hash(password));
         }
         return AuthStatus.LOGGED_IN;
+    }
+
+    /**
+     * Runs on a worker thread. The current password is needed even though the player is logged in: the connection
+     * is not encrypted after login, so whoever took it over must not be able to take the account as well.
+     */
+    private static AuthStatus changePassword(Running current, AuthSession session, String password, String newPassword)
+            throws IOException {
+        if (current.failures.isBlocked(session.failureKey())) {
+            return AuthStatus.THROTTLED;
+        }
+        Optional<AccountStore.Account> account = current.accounts.find(session.name);
+        if (account.isEmpty()) {
+            return AuthStatus.NOT_REGISTERED;
+        }
+        if (!Passwords.isWellFormed(password) || !current.hasher.verify(password, account.get().hash())) {
+            current.failures.record(session.failureKey());
+            return AuthStatus.BAD_PASSWORD;
+        }
+        if (!Passwords.isAcceptable(newPassword, session.name, ServerConfig.MIN_PASSWORD_LENGTH.get())) {
+            return AuthStatus.UNACCEPTABLE_PASSWORD;
+        }
+        return current.accounts.replaceHash(account.get(), current.hasher.hash(newPassword))
+                ? AuthStatus.CHANGED : AuthStatus.NOT_REGISTERED;
+    }
+
+    private static void finishChange(AuthSession session, AuthStatus status) {
+        if (status == AuthStatus.CHANGED) {
+            LOGGER.info("{} changed their password", session.name);
+        } else if (status == AuthStatus.BAD_PASSWORD) {
+            LOGGER.warn("Wrong current password in a change for {} from {}", session.name, session.connection.getRemoteAddress());
+            if (++session.failures >= ServerConfig.ATTEMPTS_PER_CONNECTION.get()) {
+                session.player.connection.disconnect(Messages.THROTTLED.error());
+            }
+        }
     }
 
     private void finish(Running current, AuthSession session, AuthStatus status) {
@@ -403,7 +584,13 @@ public final class ServerAuth {
             other.connection.disconnect(Messages.NAME_IN_USE.error());
         }
         current.waiting.remove(session);
+        if (session.place != null) {
+            // Before anyone can see the character, so that it does not flash at the spawn.
+            session.place.restore(player);
+            session.place = null;
+        }
         session.markAuthenticated();
+        reveal(current, player);
         // The gate withheld these until now.
         player.inventoryMenu.sendAllDataToRemote();
         if (player.containerMenu != player.inventoryMenu) {
@@ -416,6 +603,7 @@ public final class ServerAuth {
         return switch (status) {
             case LOGGED_IN -> Messages.LOGGED_IN.success();
             case REGISTERED -> Messages.REGISTERED.success();
+            case CHANGED -> Messages.PASSWORD_CHANGED.success();
             case BAD_PASSWORD -> Messages.BAD_PASSWORD.error();
             case NOT_REGISTERED -> Messages.NOT_REGISTERED.error();
             case ALREADY_REGISTERED -> Messages.ALREADY_REGISTERED.error();
@@ -423,6 +611,75 @@ public final class ServerAuth {
                     ServerConfig.MIN_PASSWORD_LENGTH.get(), Passwords.MAX_LENGTH);
             case THROTTLED -> Messages.THROTTLED.error();
         };
+    }
+
+    // ---- Hiding players who have not logged in ----
+
+    /** Called while a player joins, after loading the data and before anything is sent to the client. */
+    @Nullable
+    public CompoundTag onDataLoaded(Connection connection, ServerPlayer player, @Nullable CompoundTag data) {
+        AuthSession session = AuthSession.of(connection);
+        joining = session;
+        if (data == null || session == null || session.isAuthenticated()) {
+            return data;
+        }
+        session.place = SavedPlace.of(player, data);
+        return SavedPlace.moveToSpawn(player, data);
+    }
+
+    /** The character itself is never sent to others, because of ServerPlayerMixin. This removes the rest. */
+    private static void hide(Running current, ServerPlayer player) {
+        // Nobody could tell why a block cannot be placed there.
+        player.blocksBuilding = false;
+        var removal = new ClientboundPlayerInfoRemovePacket(List.of(player.getUUID()));
+        for (ServerPlayer other : current.server.getPlayerList().getPlayers()) {
+            if (other != player) {
+                other.connection.send(removal);
+            }
+        }
+        List<UUID> alsoHidden = current.waiting.stream().map(session -> session.player.getUUID())
+                .filter(id -> !id.equals(player.getUUID())).toList();
+        if (!alsoHidden.isEmpty()) {
+            player.connection.send(new ClientboundPlayerInfoRemovePacket(alsoHidden));
+        }
+    }
+
+    private static void reveal(Running current, ServerPlayer player) {
+        player.blocksBuilding = true;
+        // The client ignores a character whose player is not in the list yet, so the list goes first.
+        current.server.getPlayerList().broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(player)));
+        player.serverLevel().getChunkSource().move(player);
+        current.server.getPlayerList().broadcastSystemMessage(
+                Component.translatable("multiplayer.player.joined", player.getDisplayName()).withStyle(ChatFormatting.YELLOW), false);
+    }
+
+    /** Whether this is the game's message about a player joining or leaving who has not logged in. */
+    public boolean announcesHeldPlayer(Component message) {
+        Running current = enforcing();
+        if (current == null || !(message.getContents() instanceof TranslatableContents contents)
+                || contents.getArgs().length == 0 || !(contents.getArgs()[0] instanceof Component displayName)) {
+            return false;
+        }
+        boolean arrives = contents.getKey().startsWith("multiplayer.player.joined");
+        if (!arrives && !contents.getKey().equals("multiplayer.player.left")) {
+            return false;
+        }
+        // The game puts the plain name here, whatever teams and other mods do to the visible one.
+        String name = displayName.getStyle().getInsertion();
+        ServerPlayer player = name == null ? null : current.server.getPlayerList().getPlayerByName(name);
+        if (player == null) {
+            // The game announces a player before adding them to the list.
+            return arrives && (joining == null || !joining.isAuthenticated());
+        }
+        return isHeld(player);
+    }
+
+    /** Second line of defense behind ServerPlayerMixin, for mobs that choose targets in their own way. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onChangeTarget(LivingChangeTargetEvent event) {
+        if (isHeld(event.getNewTarget())) {
+            event.setCanceled(true);
+        }
     }
 
     // ---- Holding players who have not logged in ----
@@ -474,7 +731,7 @@ public final class ServerAuth {
         return new AuthSession.Anchor(player.getX(), player.getY(), player.getZ());
     }
 
-    private static boolean isHeld(@Nullable Entity entity) {
+    public static boolean isHeld(@Nullable Entity entity) {
         if (!(entity instanceof ServerPlayer player)) {
             return false;
         }

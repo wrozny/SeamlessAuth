@@ -14,7 +14,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Encrypts one login or registration request to the server's long-term key.
+ * Encrypts one login, registration or password change request to the server's long-term key.
  *
  * <p>Offline-mode Minecraft connections are not encrypted, so the password must not travel in the clear.
  * The key is derived from two X25519 exchanges: client-ephemeral with server-static (only the real server
@@ -28,7 +28,8 @@ public final class Handshake {
     private static final int IV_BYTES = 12;
     private static final int TAG_BYTES = 16;
     /** Requests are padded to a fixed size so that the packet does not reveal the password length. */
-    private static final int REQUEST_BYTES = 1 + 2 + Passwords.MAX_LENGTH * 4;
+    private static final int PASSWORD_BYTES = Passwords.MAX_LENGTH * 4;
+    private static final int REQUEST_BYTES = 1 + 2 * (2 + PASSWORD_BYTES);
     public static final int SEALED_REQUEST_BYTES = IV_BYTES + REQUEST_BYTES + TAG_BYTES;
     public static final int SEALED_REPLY_BYTES = IV_BYTES + 1 + TAG_BYTES;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -54,7 +55,29 @@ public final class Handshake {
         }
     }
 
-    public record Request(boolean register, String password) {}
+    /** Sent by ordinal: add new values only at the end, and raise the protocol version. */
+    public enum Operation { LOGIN, REGISTER, CHANGE }
+
+    /** The new password is empty unless the operation is CHANGE. */
+    public record Request(Operation operation, String password, String newPassword) {
+        public static Request login(String password) {
+            return new Request(Operation.LOGIN, password, "");
+        }
+
+        public static Request register(String password) {
+            return new Request(Operation.REGISTER, password, "");
+        }
+
+        public static Request change(String password, String newPassword) {
+            return new Request(Operation.CHANGE, password, newPassword);
+        }
+
+        /** A password in the logs would be a leak, and records print their fields by default. */
+        @Override
+        public String toString() {
+            return "Request[" + operation + "]";
+        }
+    }
 
     /** Server half; one per connection. */
     public static final class Server {
@@ -134,13 +157,31 @@ public final class Handshake {
     }
 
     private static byte[] encodeRequest(Request request) {
-        byte[] password = request.password().getBytes(StandardCharsets.UTF_8);
-        if (!Passwords.isWellFormed(request.password()) || password.length > REQUEST_BYTES - 3) {
+        boolean change = request.operation() == Operation.CHANGE;
+        if (!Passwords.isWellFormed(request.password())
+                || (change ? !Passwords.isWellFormed(request.newPassword()) : !request.newPassword().isEmpty())) {
             throw new IllegalArgumentException("Bad password");
         }
         ByteBuffer buffer = ByteBuffer.allocate(REQUEST_BYTES);
-        buffer.put((byte) (request.register() ? 1 : 0)).putShort((short) password.length).put(password);
+        buffer.put((byte) request.operation().ordinal());
+        putPassword(buffer, request.password());
+        putPassword(buffer, request.newPassword());
         return buffer.array();
+    }
+
+    private static void putPassword(ByteBuffer buffer, String password) {
+        byte[] bytes = password.getBytes(StandardCharsets.UTF_8);
+        buffer.putShort((short) bytes.length).put(bytes);
+    }
+
+    private static String getPassword(ByteBuffer buffer) throws GeneralSecurityException {
+        int length = buffer.getShort();
+        if (length < 0 || length > PASSWORD_BYTES) {
+            throw new GeneralSecurityException("Bad request");
+        }
+        byte[] bytes = new byte[length];
+        buffer.get(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private static Request decodeRequest(byte[] plain) throws GeneralSecurityException {
@@ -149,13 +190,11 @@ public final class Handshake {
             throw new GeneralSecurityException("Bad request length");
         }
         byte operation = buffer.get();
-        int length = buffer.getShort();
-        if (operation < 0 || operation > 1 || length < 0 || length > buffer.remaining()) {
+        Operation[] operations = Operation.values();
+        if (operation < 0 || operation >= operations.length) {
             throw new GeneralSecurityException("Bad request");
         }
-        byte[] password = new byte[length];
-        buffer.get(password);
-        return new Request(operation == 1, new String(password, StandardCharsets.UTF_8));
+        return new Request(operations[operation], getPassword(buffer), getPassword(buffer));
     }
 
     private static byte[] transcript(Hello hello, byte[] clientEphemeral, String playerName) throws GeneralSecurityException {

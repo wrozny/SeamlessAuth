@@ -32,11 +32,22 @@ legacyForge {
     }
 }
 
+// Mixins hide players who have not logged in. Forge itself includes the library, so players need nothing more.
+mixin {
+    add sourceSets.main, 'seamlessauth.refmap.json'
+    config 'seamlessauth.mixins.json'
+}
+
+jar {
+    manifest.attributes('MixinConfigs': 'seamlessauth.mixins.json')
+}
+
 repositories {
     mavenCentral()
 }
 
 dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
     // The tests cover seamlessauth.core, which does not depend on Minecraft
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'com.google.code.gson:gson:2.10.1'

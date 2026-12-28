@@ -29,6 +29,7 @@ import net.minecraft.network.protocol.login.ServerboundCustomQueryPacket;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import seamlessauth.SeamlessAuth;
+import seamlessauth.net.LoginExchange;
 import seamlessauth.net.Network;
 
 /**
@@ -82,11 +83,29 @@ final class PacketGate extends ChannelDuplexHandler {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object message) throws Exception {
-        if (session.isAuthenticated()) {
+        if (message instanceof ServerboundCustomQueryPacket answer && isOurs(answer)) {
+            receiveAnswer(answer);
+        } else if (session.isAuthenticated()) {
             replayHeld(ctx);
             super.channelRead(ctx, message);
         } else if (isAllowed(message)) {
             super.channelRead(ctx, message);
+        }
+    }
+
+    private boolean isOurs(ServerboundCustomQueryPacket answer) {
+        return session.openQuestion != 0 && answer.getTransactionId() == session.openQuestion;
+    }
+
+    private void receiveAnswer(ServerboundCustomQueryPacket packet) {
+        session.openQuestion = 0;
+        try {
+            ServerAuth.INSTANCE.onLoginAnswer(session, LoginExchange.read(packet));
+        } catch (RuntimeException e) {
+            SeamlessAuth.LOGGER.warn("Malformed login answer for {}", session.name);
+            session.connection.disconnect(Messages.INTERNAL_ERROR.error());
+        } finally {
+            ReferenceCountUtil.safeRelease(packet.getData());
         }
     }
 

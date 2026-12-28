@@ -15,7 +15,7 @@ import seamlessauth.server.ServerAuth;
 
 /** The mod's packet channel. It is optional on both sides, so either side works without the mod. */
 public final class Network {
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "2";
     public static final ResourceLocation CHANNEL_NAME = new ResourceLocation(SeamlessAuth.MOD_ID, "main");
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(CHANNEL_NAME, () -> PROTOCOL,
             NetworkRegistry.acceptMissingOr(PROTOCOL), NetworkRegistry.acceptMissingOr(PROTOCOL));
