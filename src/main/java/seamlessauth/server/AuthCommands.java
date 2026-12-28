@@ -16,7 +16,7 @@ import seamlessauth.core.AccountStore;
 import seamlessauth.core.PasswordArguments;
 
 final class AuthCommands {
-    private static final String NAME = "nick";
+    private static final String NAME = "name";
 
     private AuthCommands() {}
 

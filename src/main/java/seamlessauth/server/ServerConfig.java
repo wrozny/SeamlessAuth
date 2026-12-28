@@ -4,7 +4,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 import seamlessauth.core.PasswordHasher;
 
 public final class ServerConfig {
-    public enum Language { PL, EN }
+    public enum Language { EN, PL }
 
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.EnumValue<Language> LANGUAGE;
@@ -21,8 +21,8 @@ public final class ServerConfig {
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
-        LANGUAGE = b.comment("Language of server messages: PL or EN")
-                .defineEnum("language", Language.PL);
+        LANGUAGE = b.comment("Language of server messages: EN or PL")
+                .defineEnum("language", Language.EN);
         LOGIN_TIMEOUT_SECONDS = b.comment("Seconds a player has to log in before being disconnected")
                 .defineInRange("loginTimeoutSeconds", 120, 15, 600);
         ATTEMPTS_PER_CONNECTION = b.comment("Wrong passwords allowed before the player is disconnected")

@@ -48,7 +48,7 @@ Plik `config/seamlessauth-server.toml`. Po zmianie uruchom serwer ponownie.
 
 | Opcja | Domyślnie | Znaczenie |
 | --- | --- | --- |
-| `language` | `PL` | język wiadomości serwera, `PL` albo `EN` |
+| `language` | `EN` | język wiadomości serwera, `EN` albo `PL` |
 | `loginTimeoutSeconds` | `120` | czas na zalogowanie |
 | `attemptsPerConnection` | `5` | błędne hasła do rozłączenia |
 | `failuresPerIp` | `15` | błędne hasła z jednego IP na 10 minut, `0` wyłącza |
@@ -74,7 +74,7 @@ Plik `config/seamlessauth-server.toml`. Po zmianie uruchom serwer ponownie.
 
 | Objaw | Co zrobić |
 | --- | --- |
-| „Gracz o tym nicku jest już zalogowany” po zerwaniu połączenia | poczekaj, aż serwer zauważy utratę starego połączenia, albo wyrzuć gracza komendą `/kick` |
-| „Ten nick jest zarejestrowany jako …” | gracz musi wpisać nick z tą samą wielkością liter |
+| „A player with this name is already logged in” po zerwaniu połączenia | poczekaj, aż serwer zauważy utratę starego połączenia, albo wyrzuć gracza komendą `/kick` |
+| „This name is registered as …” | gracz musi wpisać nick z tą samą wielkością liter |
 | Klient ostrzega o zmienionym kluczu | porównaj odcisk z `/seamlessauth fingerprint`; jeśli serwer nie był instalowany od nowa, nie każ graczowi go potwierdzać |
-| „Za dużo prób” | poczekaj 10 minut albo uruchom serwer ponownie |
+| „Too many attempts” | poczekaj 10 minut albo uruchom serwer ponownie |

@@ -71,7 +71,7 @@ Po większych zmianach wykonaj wszystko po kolei. Kroki 1–3 zrób na samym For
 1. `gradlew build` kończy się bez błędów i przechodzi 21 testów.
 2. `gradlew runServer`: za pierwszym razem zaakceptuj EULA w `run/server/eula.txt`, ustaw `online-mode=false` w `run/server/server.properties` i uruchom ponownie. W logu jest `Seamless Auth: 0 accounts`.
 3. `gradlew runClient`, wejdź na `localhost`:
-   - [ ] pierwsze wejście pokazuje „Konto utworzone”, drugie loguje bez pytania;
+   - [ ] pierwsze wejście pokazuje „Account created” (albo „Konto utworzone”, gdy gra jest po polsku), drugie loguje bez pytania;
    - [ ] w `accounts.json` jest hash, a nie hasło.
 4. Skopiuj `.jar` z `build/libs` do `mods/` serwera i klienta TerraFirmaGreg-Modern. Powtórz krok 3.
 5. Klient paczki **bez** moda:

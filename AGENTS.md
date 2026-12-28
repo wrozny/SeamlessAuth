@@ -71,11 +71,11 @@ Zmiana, która łamie którąś z nich, jest błędem, nawet jeśli wszystko dzi
 
 - **Protokół:** `AuthStatus` jest wysyłany jako `ordinal()`, więc nowe wartości dopisuj na końcu. Każda zmiana pakietów, `AuthStatus` lub `Handshake` wymaga podniesienia `Network.PROTOCOL`, a zmiana wyliczania kluczy także etykiety `seamlessauth-v1`.
 - **Formaty plików** mają pole `version`, którego kod jeszcze nie sprawdza. Przy zmianie formatu dodaj odczyt starego.
-- **Teksty serwera** są w enumie `Messages` w dwóch językach (PL, EN), bo gracz bez moda nie ma plików językowych. **Teksty klienta** są w `assets/seamlessauth/lang/`. Klucze w `pl_pl.json` i `en_us.json` muszą być te same.
+- **Teksty serwera** są w enumie `Messages` w dwóch językach (domyślny EN oraz PL), bo gracz bez moda nie ma plików językowych. **Teksty klienta** są w `assets/seamlessauth/lang/`. Klucze w `pl_pl.json` i `en_us.json` muszą być te same.
 - **Konfiguracja** `config/seamlessauth-server.toml` jest mimo nazwy typu `COMMON`. Nową opcję opisz też w `docs/OPERATOR.md`.
 - **Klasy klienta** nie mogą ładować się na serwerze dedykowanym. `ClientAuth` wywołuj tylko przez `DistExecutor`, tak jak w `Network`.
 - **Klient bez moda musi móc wejść.** Dlatego kanał używa `acceptMissingOr`, a `mods.toml` ma `displayTest="IGNORE_ALL_VERSION"`.
-- **`/login` i `/register`** są po obu stronach. Klient przejmuje je tylko na serwerze z modem, żeby zaszyfrować hasło. Dziwna nazwa argumentu `haslo> <haslo` jest celowa: gra pokazuje ją jako `<haslo> <haslo>`.
+- **`/login` i `/register`** są po obu stronach. Klient przejmuje je tylko na serwerze z modem, żeby zaszyfrować hasło. Dziwna nazwa argumentu `password> <password` jest celowa: gra pokazuje ją jako `<password> <password>`.
 - **Adresy lokalne** (tunel, proxy) nie podlegają limitom na IP ani `sameIpTakeover`; błędne hasła liczą się wtedy na nick.
 - Mod celowo nic nie robi w grze jednoosobowej i LAN oraz przy `online-mode=true`, chyba że włączono `enableInOnlineMode`.
 
@@ -96,7 +96,7 @@ Zmiana, która łamie którąś z nich, jest błędem, nawet jeśli wszystko dzi
 
 1. Podnieś `mod_version` w `gradle.properties` i nazwę pliku `.jar` w README oraz `docs/CURSEFORGE.md`.
 2. Wykonaj testy w grze.
-3. Dalej według [docs/CURSEFORGE.md](docs/CURSEFORGE.md), w tym zmiana domyślnego języka na `EN`.
+3. Dalej według [docs/CURSEFORGE.md](docs/CURSEFORGE.md).
 
 Licencja to MIT. Musi być taka sama w `LICENSE`, `mods.toml` i na stronie CurseForge.
 
