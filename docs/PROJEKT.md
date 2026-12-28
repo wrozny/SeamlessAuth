@@ -13,7 +13,7 @@
 
 ## 2. Przebieg logowania
 
-1. **Faza logowania Minecrafta** (`PlayerNegotiationEvent`), zanim gracz pojawi się w świecie. Serwer sprawdza nick, odrzuca drugie połączenie na nick zalogowanego gracza i wstawia do połączenia bramkę pakietów.
+1. **Faza logowania Minecrafta** (`PlayerNegotiationEvent`), zanim gracz pojawi się w świecie. Serwer sprawdza nick, odrzuca drugie połączenie na nick zalogowanego gracza, zamyka wcześniejsze niezalogowane połączenie na ten nick, czeka, aż jego postać zniknie, i wstawia do połączenia bramkę pakietów.
 2. **Wejście do świata** (`PlayerLoggedInEvent`). Klient z modem dostaje klucz serwera, klucz jednorazowy i losową wartość. Klient bez moda dostaje podpowiedź na czacie.
 3. **Klient** porównuje klucz i adres serwera z zapamiętanymi. Jeśli się zgadzają, wysyła zaszyfrowane hasło. Nowe hasło trafia na dysk przed wysłaniem, żeby awaria gry nie zgubiła jedynej kopii.
 4. **Serwer** liczy hash w osobnym wątku, więc nie przycina gry, i odsyła zaszyfrowany wynik.
@@ -38,6 +38,8 @@ Mod używa wyłącznie algorytmów wbudowanych w Javę 17. Własny jest tylko HK
 | Wejście na cudzy nick | bez hasła gracz stoi w miejscu; przechodzą tylko pakiety z krótkiej listy |
 | Klikanie w ekwipunku lub pakiety innych modów | bramka odrzuca wszystko spoza listy, także pakiety nieznanych modów |
 | Wyrzucenie zalogowanego gracza przez wejście na jego nick | drugie połączenie jest odrzucane przed wejściem do świata |
+| Czytanie prywatnych wiadomości z cudzego nicku | czat graczy i ekwipunek są wysyłane dopiero po zalogowaniu |
+| Zawieszenie serwera dwoma wejściami na ten sam nick (błąd Minecrafta 1.20.1) | nowe połączenie czeka w fazie logowania, aż poprzednia postać zniknie ze świata |
 | `steve` zamiast `Steve` | nicki nie rozróżniają wielkości liter |
 | Zgadywanie haseł | limit na połączenie i na adres IP |
 | Przeciążenie hashowaniem | dwa wątki i ograniczona kolejka |
@@ -62,7 +64,9 @@ Pakiet `core` nie korzysta z Minecrafta, dlatego da się go testować bez urucha
 
 ## 6. Testy w prawdziwej grze
 
-Wykonaj po kolei. Kroki 1–3 zrób na samym Forge, zanim przejdziesz do paczki.
+Sprawdzone 28.12.2026 na serwerze Forge 47.4.13, bez innych modów: kroki 1–3 i 5–7, a także przekazywanie połączenia, zmiana klucza serwera, uszkodzone pliki, limity prób, `requireClientMod`, serwer bez moda i gra jednoosobowa. Serwer używał gotowego `.jar`, a klient działał w środowisku deweloperskim (`runClient`). **Nie sprawdzono jeszcze** kroków 4 i 8, czyli pracy z paczką TerraFirmaGreg-Modern.
+
+Po większych zmianach wykonaj wszystko po kolei. Kroki 1–3 zrób na samym Forge, zanim przejdziesz do paczki.
 
 1. `gradlew build` kończy się bez błędów i przechodzi 21 testów.
 2. `gradlew runServer`: za pierwszym razem zaakceptuj EULA w `run/server/eula.txt`, ustaw `online-mode=false` w `run/server/server.properties` i uruchom ponownie. W logu jest `Seamless Auth: 0 accounts`.

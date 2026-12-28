@@ -66,7 +66,7 @@ Plik `config/seamlessauth-server.toml`. Po zmianie uruchom serwer ponownie.
 
 - **Hasło gracza bez moda idzie przez sieć otwartym tekstem**, bo tryb offline nie szyfruje połączenia. Mod na kliencie szyfruje hasło. `requireClientMod = true` usuwa ten problem całkowicie.
 - **Po zalogowaniu połączenie nadal nie jest szyfrowane.** Ktoś, kto kontroluje sieć między graczem a serwerem, może przejąć trwającą sesję, choć nie pozna hasła klienta z modem. Pełną ochronę daje VPN, np. WireGuard lub Tailscale.
-- **Osoba, która wejdzie na cudzy nick bez hasła, przez chwilę widzi miejsce, w którym stoi postać**, aż do rozłączenia. Nie widzi ekwipunku i nie może nic zrobić.
+- **Osoba, która wejdzie na cudzy nick bez hasła, przez chwilę widzi miejsce, w którym stoi postać**, aż do rozłączenia. Widzi też wiadomości systemowe, np. kto wszedł na serwer. Nie widzi ekwipunku ani czatu graczy, w tym prywatnych wiadomości, i nie może nic zrobić.
 - **Kto skopiuje graczowi plik `credentials.json`, może się na niego zalogować.**
 - Mod nie przeszedł zewnętrznego audytu bezpieczeństwa.
 

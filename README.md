@@ -14,7 +14,7 @@ Mod do Minecrafta (Forge 1.20.1), który dodaje logowanie hasłem na serwerach d
 
 Mod nie wymaga innych modów. Powstał z myślą o paczce TerraFirmaGreg-Modern 0.13.21 (Forge 47.4.13).
 
-> **Stan projektu:** kod jest kompletny i ma 21 testów kryptografii oraz zapisu plików, ale mod nie był jeszcze sprawdzony na serwerze z graczami. Przed użyciem przejdź [listę testów w grze](docs/PROJEKT.md#6-testy-w-prawdziwej-grze).
+> **Stan projektu:** mod działa na prawdziwym serwerze Forge 47.4.13, z klientem z modem i bez niego. Nie był jeszcze sprawdzony z całą paczką TerraFirmaGreg-Modern ani na serwerze z wieloma graczami. Przed użyciem przejdź [listę testów w grze](docs/PROJEKT.md#6-testy-w-prawdziwej-grze).
 
 ## Instalacja
 

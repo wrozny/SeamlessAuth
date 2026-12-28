@@ -54,9 +54,11 @@ Zmiana, która łamie którąś z nich, jest błędem, nawet jeśli wszystko dzi
 5. **Klient zapisuje nowe hasło na dysk przed wysłaniem** (`savePending`), a potwierdza je po odpowiedzi serwera (`confirm`).
 6. **Klient wysyła hasło tylko zaufanemu serwerowi.** Hasło należy do klucza serwera, nie do adresu. `NEW_ADDRESS` i `KEY_CHANGED` wstrzymują logowanie do `/authclient trust`.
 7. **Drugie połączenie na zajęty nick jest odrzucane w fazie logowania**, zanim gra wyrzuci zalogowanego gracza. Pilnuje tego `NameClaims`.
-8. **Nicki porównuj przez `AccountStore.key`.** `steve` nie może podszyć się pod `Steve`.
-9. **Pliki z sekretami zapisuj przez `SecureFiles.writePrivate`**, bo robi to atomowo i z prawami tylko dla właściciela.
-10. **Tylko algorytmy z Javy 17.** Własny jest wyłącznie HKDF, sprawdzany wektorem z RFC 5869.
+8. **W świecie nie mogą istnieć dwie postacie o tym samym nicku**, nawet przez jeden tick, bo Minecraft 1.20.1 wtedy pada: obie dzielą jeden obiekt osiągnięć. Dlatego `ServerAuth.replaceEarlier` wstrzymuje nowe połączenie w fazie logowania, aż poprzednia postać zniknie.
+9. **Przed zalogowaniem nie wysyłaj danych właściciela nicku**: ekwipunku ani czatu graczy (`PacketGate.isPrivate`).
+10. **Nicki porównuj przez `AccountStore.key`.** `steve` nie może podszyć się pod `Steve`.
+11. **Pliki z sekretami zapisuj przez `SecureFiles.writePrivate`**, bo robi to atomowo i z prawami tylko dla właściciela.
+12. **Tylko algorytmy z Javy 17.** Własny jest wyłącznie HKDF, sprawdzany wektorem z RFC 5869.
 
 ## Wątki
 
@@ -81,6 +83,8 @@ Zmiana, która łamie którąś z nich, jest błędem, nawet jeśli wszystko dzi
 
 - Zmiana w `core/` wymaga testu w `src/test/java/seamlessauth/core/`.
 - Zmian w `net/`, `server/` i `client/` testy JUnit nie obejmują. Sprawdź je w grze według [listy testów](docs/PROJEKT.md#6-testy-w-prawdziwej-grze), osobno klientem z modem i bez niego.
+- Przy zmianach w fazie logowania otwórz wiele razy po dwa połączenia naraz na ten sam nowy nick. Serwer musi to przetrwać. Bez `replaceEarlier` padał w drugiej próbie.
+- Na Windows jeden test (`secretFilesArePrivate`) jest pomijany, bo sprawdza prawa plików POSIX.
 
 ## Styl
 

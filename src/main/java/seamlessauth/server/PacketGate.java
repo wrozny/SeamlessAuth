@@ -10,6 +10,8 @@ import java.util.Set;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundChatAckPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
@@ -88,15 +90,25 @@ final class PacketGate extends ChannelDuplexHandler {
         }
     }
 
-    /** The inventory is not sent before login: someone using a borrowed name should not see it. */
+    /** Someone using a borrowed name should not see the inventory or read messages meant for its owner. */
     @Override
     public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) throws Exception {
-        if (!session.isAuthenticated() && (message instanceof ClientboundContainerSetContentPacket
-                || message instanceof ClientboundContainerSetSlotPacket)) {
+        if (!session.isAuthenticated() && isPrivate(message)) {
             promise.trySuccess();
             return;
         }
         super.write(ctx, message, promise);
+    }
+
+    private static boolean isPrivate(Object message) {
+        if (message instanceof ClientboundPlayerChatPacket chat) {
+            // The server expects the client to acknowledge signed messages, so those cannot be dropped. They exist
+            // only in online mode, where Mojang has already confirmed who the player is.
+            return chat.signature() == null;
+        }
+        return message instanceof ClientboundDisguisedChatPacket
+                || message instanceof ClientboundContainerSetContentPacket
+                || message instanceof ClientboundContainerSetSlotPacket;
     }
 
     @Override
