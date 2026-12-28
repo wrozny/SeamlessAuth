@@ -4,7 +4,7 @@ Najpierw wykonaj [testy w prawdziwej grze](PROJEKT.md#6-testy-w-prawdziwej-grze)
 
 ## Przed zbudowaniem
 
-1. Zdecyduj o licencji. Teraz w `mods.toml` jest `All Rights Reserved`; ustaw to samo co na stronie projektu.
+1. Na stronie projektu wybierz licencję **MIT**, tę samą co w `LICENSE` i `mods.toml`.
 2. Ustaw angielski jako domyślny język wiadomości: w `ServerConfig.java` zmień `Language.PL` na `Language.EN` w linii `defineEnum`.
 3. Przy każdym wydaniu podnieś `mod_version` w `gradle.properties`.
 

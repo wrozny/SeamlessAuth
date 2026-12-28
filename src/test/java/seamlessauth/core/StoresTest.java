@@ -121,8 +121,8 @@ public class StoresTest {
     @Test
     public void onlyOneConnectionCanOwnAName() {
         NameClaims<String> claims = new NameClaims<>();
-        claims.enter("Steve", "victim");
-        claims.enter("steve", "attacker");
+        assertEquals(List.of(), claims.enter("Steve", "victim"));
+        assertEquals("earlier connections", List.of("victim"), claims.enter("steve", "attacker"));
         assertEquals(Optional.of(List.of("attacker")), claims.authenticate("Steve", "victim"));
         assertEquals(Optional.empty(), claims.authenticate("steve", "attacker"));
         assertEquals(Optional.of("victim"), claims.owner("STEVE"));

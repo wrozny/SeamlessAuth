@@ -20,8 +20,12 @@ public final class NameClaims<C> {
 
     private final Map<String, Claim<C>> claims = new HashMap<>();
 
-    public synchronized void enter(String name, C connection) {
-        claims.computeIfAbsent(AccountStore.key(name), k -> new Claim<>()).connections.add(connection);
+    /** Returns the connections that were already using the name. */
+    public synchronized List<C> enter(String name, C connection) {
+        Claim<C> claim = claims.computeIfAbsent(AccountStore.key(name), k -> new Claim<>());
+        List<C> earlier = new ArrayList<>(claim.connections);
+        claim.connections.add(connection);
+        return earlier;
     }
 
     public synchronized Optional<C> owner(String name) {

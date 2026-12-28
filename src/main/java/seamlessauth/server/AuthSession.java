@@ -6,6 +6,8 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
@@ -29,6 +31,11 @@ final class AuthSession {
     volatile Anchor anchor;
     volatile boolean strayed;
     volatile boolean triedToAct;
+
+    /** Completed once nobody with this name is left in the world. Null if nobody was there. */
+    @Nullable CompletableFuture<Void> admission;
+    UUID playerId;
+    long arrivedAt;
 
     ServerPlayer player;
     Handshake.Server handshake;

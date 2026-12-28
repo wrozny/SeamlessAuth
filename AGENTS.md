@@ -94,7 +94,7 @@ Zmiana, która łamie którąś z nich, jest błędem, nawet jeśli wszystko dzi
 2. Wykonaj testy w grze.
 3. Dalej według [docs/CURSEFORGE.md](docs/CURSEFORGE.md), w tym zmiana domyślnego języka na `EN`.
 
-Do rozstrzygnięcia: `LICENSE` w repozytorium to MIT, a `mods.toml` podaje `All Rights Reserved`. Decyduje właściciel projektu.
+Licencja to MIT. Musi być taka sama w `LICENSE`, `mods.toml` i na stronie CurseForge.
 
 ## Znane ograniczenia i pomysły
 

@@ -114,6 +114,6 @@ Serwer za pierwszym razem się zatrzyma. Zaakceptuj EULA w `run/server/eula.txt`
 
 Mod nie szyfruje całego połączenia i nie przeszedł zewnętrznego audytu. Zobacz, [przed czym nie chroni](docs/OPERATOR.md#przed-czym-mod-nie-chroni).
 
-## Licencja
+## Współpraca i licencja
 
-Zobacz plik [LICENSE](LICENSE).
+Mod jest na licencji [MIT](LICENSE): możesz go używać, zmieniać i rozpowszechniać, także w paczkach modów. Forki i pull requesty są mile widziane. Przed zmianami w kodzie przeczytaj [AGENTS.md](AGENTS.md).

@@ -7,6 +7,7 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
@@ -57,13 +59,16 @@ public final class ServerAuth {
     /** Same characters as a brigadier word, so an operator can always type the name after /seamlessauth unlock. */
     private static final Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9_.+-]{1,16}");
     private static final long PROMPT_INTERVAL = TimeUnit.SECONDS.toNanos(10);
+    private static final long GOODBYE_TIME = TimeUnit.SECONDS.toNanos(1);
     private static final long NOTICE_INTERVAL = TimeUnit.SECONDS.toNanos(2);
     private static final int CORRECTION_INTERVAL_TICKS = 5;
+    /** The game's own message. It is translated by the client, with or without the mod. */
+    private static final Component DUPLICATE_LOGIN = Component.translatable("multiplayer.disconnect.duplicate_login");
 
     /** Everything that exists only while a dedicated server runs. */
     private record Running(MinecraftServer server, ServerIdentity identity, AccountStore accounts, PasswordHasher hasher,
                            ExecutorService workers, AttemptLimiter failures, AttemptLimiter registrations,
-                           NameClaims<AuthSession> claims, Set<AuthSession> waiting) {}
+                           NameClaims<AuthSession> claims, Set<AuthSession> arriving, Set<AuthSession> waiting) {}
 
     @Nullable private volatile Running running;
     private int ticks;
@@ -86,7 +91,7 @@ public final class ServerAuth {
                     newWorkers(),
                     new AttemptLimiter(ServerConfig.FAILURES_PER_IP.get(), TimeUnit.MINUTES.toNanos(10), System::nanoTime),
                     new AttemptLimiter(ServerConfig.REGISTRATIONS_PER_IP.get(), TimeUnit.HOURS.toNanos(1), System::nanoTime),
-                    new NameClaims<>(), ConcurrentHashMap.newKeySet());
+                    new NameClaims<>(), ConcurrentHashMap.newKeySet(), ConcurrentHashMap.newKeySet());
             LOGGER.info("Seamless Auth: {} accounts, server key fingerprint {}", accounts.names().size(), identity.fingerprint());
         } catch (IOException e) {
             // Starting without the account table would let anyone take any name.
@@ -156,11 +161,53 @@ public final class ServerAuth {
             refuse(connection, Messages.NAME_IN_USE.error());
             return;
         }
-        current.claims.enter(name, session);
+        List<AuthSession> earlier = current.claims.enter(name, session);
         connection.channel().closeFuture().addListener(future -> {
             current.claims.leave(name, session);
+            current.arriving.remove(session);
             current.waiting.remove(session);
         });
+        replaceEarlier(current, event, session, earlier);
+    }
+
+    /**
+     * Closes earlier connections with this name and holds the new one until their player has left the world.
+     *
+     * <p>The game would do this itself, but it creates the new player while the old one is still ticking. The two
+     * share one advancement tracker, and an advancement earned at that moment crashes the server. In offline mode
+     * anyone could cause that on purpose, without a password.
+     */
+    private static void replaceEarlier(Running current, PlayerNegotiationEvent event, AuthSession session, List<AuthSession> earlier) {
+        for (AuthSession other : earlier) {
+            // To the game, a name in another letter case is another player. The first of them to log in gets the name.
+            if (other.name.equals(session.name)) {
+                if (other.player == null) {
+                    refuse(other.connection, DUPLICATE_LOGIN);
+                } else {
+                    other.player.connection.disconnect(DUPLICATE_LOGIN);
+                }
+            }
+        }
+        session.playerId = UUIDUtil.getOrCreatePlayerUUID(event.getProfile());
+        if (current.server.getPlayerList().getPlayer(session.playerId) != null) {
+            session.arrivedAt = System.nanoTime();
+            session.admission = new CompletableFuture<>();
+            event.enqueueWork(session.admission);
+            current.arriving.add(session);
+        }
+    }
+
+    private static void admitArriving(Running current, long now) {
+        for (AuthSession session : current.arriving) {
+            ServerPlayer previous = current.server.getPlayerList().getPlayer(session.playerId);
+            if (previous == null) {
+                current.arriving.remove(session);
+                session.admission.complete(null);
+            } else if (now - session.arrivedAt > GOODBYE_TIME) {
+                // The reason for the disconnect cannot be delivered over a dead connection, so stop waiting for that.
+                previous.connection.connection.disconnect(DUPLICATE_LOGIN);
+            }
+        }
     }
 
     private static void refuse(Connection connection, Component reason) {
@@ -388,6 +435,7 @@ public final class ServerAuth {
         }
         ticks++;
         long now = System.nanoTime();
+        admitArriving(current, now);
         for (AuthSession session : current.waiting) {
             ServerPlayer player = session.player;
             if (!session.connection.isConnected()) {
