@@ -88,7 +88,9 @@ Zmiana, która łamie którąś z nich, jest błędem, nawet jeśli wszystko dzi
 
 ## Styl
 
-- Kod, nazwy i komentarze po angielsku, dokumentacja po polsku.
+- **Cała zawartość repozytorium widoczna dla użytkownika ma być po angielsku:** README, `docs/`, teksty moda, opisy wydań, commity i pull requesty. Kod, nazwy i komentarze też.
+- Wyjątkiem są tłumaczenia dodawane obok angielskiego, np. `pl_pl.json` i polskie teksty w `Messages`. Angielski jest zawsze domyślny.
+- README i `docs/` są jeszcze po polsku i czekają na przetłumaczenie. Nowych polskich treści nie dodawaj.
 - Komentarz wyjaśnia powód, a nie powtarza kod.
 - Klasy `final`, dane w rekordach, brak zależności poza Forge.
 
