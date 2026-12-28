@@ -50,6 +50,19 @@ public final class NameClaims<C> {
         return Optional.of(others);
     }
 
+    /**
+     * Makes the connection the owner of its name even if someone else is the owner. Only for a connection that has
+     * already proved it knows the password: that is the same player returning after a lost connection.
+     *
+     * @return the other connections with this name, which must be closed
+     */
+    public synchronized List<C> takeOver(String name, C connection) {
+        List<C> others = enter(name, connection);
+        others.remove(connection);
+        claims.get(AccountStore.key(name)).owner = connection;
+        return others;
+    }
+
     public synchronized void leave(String name, C connection) {
         Claim<C> claim = claims.get(AccountStore.key(name));
         if (claim == null) {

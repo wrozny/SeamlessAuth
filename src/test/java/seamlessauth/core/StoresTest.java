@@ -62,8 +62,22 @@ public class StoresTest {
         store.register("Steve", hasher.hash("password1"));
         AccountStore.Account seen = store.find("Steve").orElseThrow();
         store.remove("Steve");
-        store.upgradeHash(seen, hasher.hash("password1"));
+        assertFalse(store.replaceHash(seen, hasher.hash("password1")));
         assertEquals(Optional.empty(), store.find("Steve"));
+    }
+
+    @Test
+    public void changedPasswordReplacesTheOldOne() throws Exception {
+        AccountStore store = AccountStore.load(file("accounts.json"));
+        store.register("Steve", hasher.hash("password1"));
+        AccountStore.Account before = store.find("Steve").orElseThrow();
+        assertTrue(store.replaceHash(before, hasher.hash("password2")));
+        assertFalse("outdated account", store.replaceHash(before, hasher.hash("password3")));
+
+        AccountStore.Account after = AccountStore.load(file("accounts.json")).find("Steve").orElseThrow();
+        assertTrue(hasher.verify("password2", after.hash()));
+        assertFalse(hasher.verify("password1", after.hash()));
+        assertEquals(before.registeredAt(), after.registeredAt());
     }
 
     @Test
@@ -119,6 +133,40 @@ public class StoresTest {
     }
 
     @Test
+    public void interruptedChangeKeepsBothPasswords() throws Exception {
+        CredentialStore store = CredentialStore.load(file("credentials.json"));
+        store.confirm(key(1), "Steve", "password1");
+        assertEquals(Optional.empty(), store.pending(key(1), "Steve"));
+        store.savePending(key(1), "Steve", "password2");
+
+        CredentialStore afterCrash = CredentialStore.load(file("credentials.json"));
+        assertEquals(Optional.of("password1"), afterCrash.password(key(1), "Steve"));
+        assertEquals(Optional.of("password2"), afterCrash.pending(key(1), "steve"));
+        afterCrash.confirm(key(1), "Steve", "password1");
+        assertEquals("refused change", Optional.empty(), afterCrash.pending(key(1), "Steve"));
+        assertEquals(Optional.of("password1"), afterCrash.password(key(1), "Steve"));
+    }
+
+    @Test
+    public void savedPasswordsAreListed() throws Exception {
+        CredentialStore store = CredentialStore.load(file("credentials.json"));
+        assertEquals(List.of(), store.all());
+        store.trust("empty:25565", key(3));
+        store.confirm(key(1), "Steve", "password1");
+        store.trust("a:25565", key(1));
+        store.savePending(key(2), "Alex", "password2");
+
+        List<CredentialStore.Saved> all = store.all();
+        assertEquals(2, all.size());
+        CredentialStore.Saved steve = all.stream().filter(saved -> saved.belongsTo(key(1), "STEVE")).findFirst().orElseThrow();
+        assertEquals(List.of("a:25565"), steve.addresses());
+        assertEquals("password1", steve.password());
+        assertFalse(steve.belongsTo(key(2), "Steve"));
+        assertFalse(steve.toString().contains("password1"));
+        assertTrue(all.stream().anyMatch(saved -> saved.password().equals("password2")));
+    }
+
+    @Test
     public void onlyOneConnectionCanOwnAName() {
         NameClaims<String> claims = new NameClaims<>();
         assertEquals(List.of(), claims.enter("Steve", "victim"));
@@ -131,6 +179,17 @@ public class StoresTest {
         claims.leave("Steve", "victim");
         assertEquals(Optional.empty(), claims.owner("Steve"));
         assertEquals("closed connection", Optional.empty(), claims.authenticate("Steve", "victim"));
+    }
+
+    @Test
+    public void confirmedPasswordTakesANameOver() {
+        NameClaims<String> claims = new NameClaims<>();
+        assertEquals(List.of(), claims.takeOver("Steve", "lost connection"));
+        claims.enter("steve", "attacker");
+        assertEquals(List.of("lost connection", "attacker"), claims.takeOver("Steve", "returning"));
+        assertEquals(Optional.of("returning"), claims.owner("steve"));
+        claims.leave("Steve", "lost connection");
+        assertEquals("a late goodbye changes nothing", Optional.of("returning"), claims.owner("steve"));
     }
 
     @Test

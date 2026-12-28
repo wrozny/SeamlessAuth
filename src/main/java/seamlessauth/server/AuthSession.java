@@ -9,10 +9,13 @@ import java.util.HexFormat;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 import seamlessauth.core.AccountStore;
 import seamlessauth.core.Handshake;
+import seamlessauth.net.LoginExchange;
 
 /** Login state of one connection. Fields are used from the server thread unless marked volatile. */
 final class AuthSession {
@@ -27,6 +30,11 @@ final class AuthSession {
     @Nullable private final InetAddress address;
 
     private volatile boolean authenticated;
+    /** The question of the login phase that the client has not answered yet, or 0. Read on the network thread. */
+    volatile int openQuestion;
+    int questions;
+    /** The password was right, but the player is not in yet. */
+    boolean verified;
     /** Read by the packet gate on the network thread. */
     volatile Anchor anchor;
     volatile boolean strayed;
@@ -38,6 +46,8 @@ final class AuthSession {
     long arrivedAt;
 
     ServerPlayer player;
+    /** Null for players who have never been on this server, and after login. */
+    @Nullable SavedPlace place;
     Handshake.Server handshake;
     boolean hasClientMod;
     boolean attemptRunning;
@@ -65,15 +75,31 @@ final class AuthSession {
     /** Null for fake players that machines use, and for connections made while the mod is inactive. */
     @Nullable
     static AuthSession of(ServerPlayer player) {
-        if (player.connection == null || player.connection.connection == null
-                || player.connection.connection.channel() == null) {
-            return null;
-        }
-        return player.connection.connection.channel().attr(KEY).get();
+        return player.connection == null ? null : of(player.connection.connection);
+    }
+
+    @Nullable
+    static AuthSession of(@Nullable Connection connection) {
+        return connection == null || connection.channel() == null ? null : connection.channel().attr(KEY).get();
     }
 
     boolean isAuthenticated() {
         return authenticated;
+    }
+
+    /** Works in the login phase too, when there is no player. */
+    void disconnect(Component reason) {
+        if (player == null) {
+            connection.send(new ClientboundLoginDisconnectPacket(reason));
+            connection.disconnect(reason);
+        } else {
+            player.connection.disconnect(reason);
+        }
+    }
+
+    int nextQuestion() {
+        openQuestion = LoginExchange.FIRST_QUESTION + questions++;
+        return openQuestion;
     }
 
     void markAuthenticated() {

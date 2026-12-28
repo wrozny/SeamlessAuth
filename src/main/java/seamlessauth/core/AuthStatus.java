@@ -8,9 +8,10 @@ public enum AuthStatus {
     NOT_REGISTERED,
     ALREADY_REGISTERED,
     UNACCEPTABLE_PASSWORD,
-    THROTTLED;
+    THROTTLED,
+    CHANGED;
 
     public boolean isSuccess() {
-        return this == LOGGED_IN || this == REGISTERED;
+        return this == LOGGED_IN || this == REGISTERED || this == CHANGED;
     }
 }

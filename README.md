@@ -7,7 +7,7 @@ A Minecraft mod (Forge 1.20.1) that adds password login to servers running in of
 | with the mod | a password is generated and registered automatically | automatic login |
 | without the mod | `/register <password> <password>` | `/login <password>` |
 
-- **Until they log in, players can do nothing:** no moving, digging, chatting or touching the inventory.
+- **Until they log in, players can do nothing:** no moving, digging, chatting or touching the inventory. Other players do not see them, and mobs do not attack them. They wait at the world spawn, so nobody learns where the owner of a name left the game. With `forceSeamlessLogin = true` such players do not get in at all: the server checks the saved password while connecting.
 - **Nobody can kick a logged-in player** by joining under the same name.
 - **The server stores only password hashes**, and a client with the mod sends the password encrypted.
 - **An operator can unlock a player** who lost their password: `/seamlessauth unlock <name>`.
@@ -34,6 +34,10 @@ Put the file in the `mods/` folder of your game instance. After updating a modpa
 ## For players with the mod
 
 Passwords are stored in `seamlessauth/client/credentials.json` in the instance folder. **Do not share this file, and keep a backup of it.** When you move the game to another computer, copy this file too.
+
+To see, copy or change a password, open **Mods**, select **Seamless Auth** and click **Config**. This works from the main menu and from the pause menu. To change a password, first join the server it belongs to. You can type your own or generate one.
+
+Generated passwords have 24 letters and digits, without the ones that are easy to confuse (`I`, `l`, `1`, `O`, `o`, `0`). Longer passwords created by earlier versions keep working.
 
 | Command | What it does |
 | --- | --- |

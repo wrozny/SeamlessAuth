@@ -34,12 +34,15 @@ Everything is in `src/main/java/seamlessauth/`.
 | Location | Responsible for |
 | --- | --- |
 | `core/` | cryptography, file storage, name ownership, limits and password rules |
+| `net/LoginExchange` | the same handshake in the login phase, for `forceSeamlessLogin` |
 | `net/Network` | the `seamlessauth:main` channel and three packets: hello, request, reply |
 | `server/ServerAuth` | server lifecycle and the login flow, from `PlayerNegotiationEvent` to opening the gate |
 | `server/PacketGate` | Netty handler that lets only listed packets through before login |
 | `server/AuthSession` | state of one connection, kept in a Netty channel attribute |
 | `server/AuthCommands`, `Messages`, `ServerConfig` | commands, server texts, configuration |
+| `mixin/` | hiding players who have not logged in, where Forge has no event |
 | `client/ClientAuth` | automatic login and client commands |
+| `client/PasswordsScreen`, `ChangePasswordScreen` | viewing, copying and changing saved passwords |
 
 `core/` must not import Minecraft or Forge, so that the JUnit tests run without the game. Put any logic that can be separated from the game there.
 
@@ -50,15 +53,18 @@ A change that breaks any of these is a bug, even if everything works.
 1. **The gate blocks by default.** Add a packet type to `ALWAYS_ALLOWED` only if the player cannot stay connected or log in without it, and the packet does not affect the world. Cancelling Forge events is not enough: inventory clicks and other mods' packets do not fire any.
 2. **Other mods' packets are held, not lost**, and reach the game after login. Otherwise Simple Voice Chat, for example, would not connect until the player rejoins. Buffers of held packets must be released.
 3. **A damaged file stops everything.** The server does not start with an unreadable `accounts.json` or `identity.json`, and the client does not overwrite an unreadable `credentials.json`. An empty account list would let anyone take any name.
-4. **Passwords never go to logs or chat.** `/authclient password` only copies the password to the clipboard.
-5. **The client saves a new password to disk before sending it** (`savePending`) and confirms it after the server replies (`confirm`).
+4. **Passwords never go to logs or chat.** `/authclient password` only copies the password to the clipboard, and `PasswordsScreen` shows it only after a click.
+5. **The client saves a new password to disk before sending it** (`savePending`) and confirms it after the server replies (`confirm`). During a change the old password stays until then.
 6. **The client sends a password only to a trusted server.** A password belongs to a server key, not an address. `NEW_ADDRESS` and `KEY_CHANGED` hold back the login until `/authclient trust`.
 7. **A second connection to a name in use is refused in the login phase**, before the game kicks the logged-in player. `NameClaims` takes care of this.
 8. **Two players with the same name must never exist in the world**, not even for one tick, because Minecraft 1.20.1 then crashes: both share one advancement tracker. That is why `ServerAuth.replaceEarlier` holds the new connection in the login phase until the previous player is gone.
 9. **Do not send the name owner's data before login**: neither the inventory nor player chat (`PacketGate.isPrivate`).
-10. **Compare names through `AccountStore.key`.** `steve` must not be able to pose as `Steve`.
-11. **Write files with secrets through `SecureFiles.writePrivate`**: it is atomic and gives access only to the owner.
-12. **Only algorithms built into Java 17.** Only HKDF is our own, checked against a test vector from RFC 5869.
+10. **Players who have not logged in are invisible.** Others get neither the character, the player list entry, nor the join and leave messages, mobs do not target them, and the character does not collide with anything. `ServerAuth.reveal` sends all of it after login; the list entry has to go before the character.
+11. **The owner's place stays secret until login.** `SavedPlace` keeps the character at the world spawn until then. Players who have not logged in must never be saved, or the file would lose the real place.
+12. **With `forceSeamlessLogin`, nothing happens to the name before the password is confirmed.** Until then the connection does not enter `NameClaims`, so it cannot disconnect the owner, and there is no player object. Only `ServerAuth.admit` lets anyone in.
+13. **Compare names through `AccountStore.key`.** `steve` must not be able to pose as `Steve`.
+14. **Write files with secrets through `SecureFiles.writePrivate`**: it is atomic and gives access only to the owner.
+15. **Only algorithms built into Java 17.** Only HKDF is our own, checked against a test vector from RFC 5869.
 
 ## Threads
 
@@ -104,8 +110,8 @@ The license is MIT. It must be the same in `LICENSE`, `mods.toml` and on the Cur
 ## Known limitations and ideas
 
 - The password of a player without the mod travels over the network in plain text, and the connection stays unencrypted after login.
-- Someone using another player's name sees where the character stands until they are disconnected. Hiding it requires changing the order of the packets sent on joining the world.
-- Planned: `/changepassword` for players, `/authclient forget` for removing a single saved password.
+- The packets sent on joining the world include the place of the owner's last death. A modified client could read it before login.
+- Planned: `/changepassword` for players without the mod, `/authclient forget` for removing a single saved password.
 
 ## Documentation
 

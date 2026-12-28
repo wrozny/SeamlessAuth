@@ -1,19 +1,24 @@
 package seamlessauth.core;
 
 import java.security.SecureRandom;
-import java.util.Base64;
 
 public final class Passwords {
     public static final int MAX_LENGTH = 128;
+    /** Letters and digits without I, l, 1, O, o and 0, which are easy to confuse when a password is copied by hand. */
+    static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    /** With 56 characters to choose from, this gives 139 random bits. */
+    static final int GENERATED_LENGTH = 24;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private Passwords() {}
 
-    /** 256 random bits, using only characters that can also be typed after /login. */
+    /** A random password that is also practical to read out and type after /login. */
     public static String generate() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        StringBuilder password = new StringBuilder(GENERATED_LENGTH);
+        for (int i = 0; i < GENERATED_LENGTH; i++) {
+            password.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
+        }
+        return password.toString();
     }
 
     /** Rules for a new password. */

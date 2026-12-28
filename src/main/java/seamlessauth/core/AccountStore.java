@@ -66,11 +66,13 @@ public final class AccountStore {
         return true;
     }
 
-    /** Swaps in a stronger hash of the same password, unless the account changed in the meantime. */
-    public synchronized void upgradeHash(Account expected, String newHash) throws IOException {
-        if (expected.equals(accounts.get(key(expected.name())))) {
-            put(new Account(expected.name(), newHash, expected.registeredAt()));
+    /** Swaps in a new hash. Returns false if the account changed or was unlocked in the meantime. */
+    public synchronized boolean replaceHash(Account expected, String newHash) throws IOException {
+        if (!expected.equals(accounts.get(key(expected.name())))) {
+            return false;
         }
+        put(new Account(expected.name(), newHash, expected.registeredAt()));
+        return true;
     }
 
     public synchronized Optional<Account> remove(String name) throws IOException {

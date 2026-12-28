@@ -75,9 +75,9 @@ public class CryptoTest {
     public void requestAndReplyRoundTrip() throws Exception {
         String password = Passwords.generate();
         Handshake.Server server = new Handshake.Server(identity, "Steve", false);
-        Handshake.Client client = new Handshake.Client(server.hello(), "steve", new Handshake.Request(true, password));
+        Handshake.Client client = new Handshake.Client(server.hello(), "steve", Handshake.Request.register(password));
         Handshake.Opened opened = server.open(client.sealed());
-        assertTrue(opened.request().register());
+        assertEquals(Handshake.Operation.REGISTER, opened.request().operation());
         assertEquals(password, opened.request().password());
         for (AuthStatus status : AuthStatus.values()) {
             byte[] reply = opened.sealReply(status);
@@ -91,7 +91,7 @@ public class CryptoTest {
         Handshake.Server server = new Handshake.Server(identity, "Steve", true);
         String longest = "ą".repeat(Passwords.MAX_LENGTH);
         for (String password : new String[] {"hunter2hunter2", longest}) {
-            var sealed = new Handshake.Client(server.hello(), "Steve", new Handshake.Request(false, password)).sealed();
+            var sealed = new Handshake.Client(server.hello(), "Steve", Handshake.Request.login(password)).sealed();
             assertEquals(Handshake.SEALED_REQUEST_BYTES, sealed.ciphertext().length);
             String wire = new String(sealed.ciphertext(), StandardCharsets.ISO_8859_1);
             assertFalse(wire.contains("hunter2"));
@@ -100,14 +100,27 @@ public class CryptoTest {
     }
 
     @Test
+    public void passwordChangeRoundTrip() throws Exception {
+        Handshake.Server server = new Handshake.Server(identity, "Steve", true);
+        String longest = "\u0105".repeat(Passwords.MAX_LENGTH);
+        var client = new Handshake.Client(server.hello(), "Steve", Handshake.Request.change("password1", longest));
+        assertEquals("same size as a login", Handshake.SEALED_REQUEST_BYTES, client.sealed().ciphertext().length);
+        Handshake.Request request = server.open(client.sealed()).request();
+        assertEquals(Handshake.Request.change("password1", longest), request);
+        assertFalse(request.toString().contains("password1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Handshake.Client(server.hello(), "Steve", Handshake.Request.change("password1", "")));
+    }
+
+    @Test
     public void requestCannotBeReplayedOrRedirected() throws Exception {
         Handshake.Server first = new Handshake.Server(identity, "Steve", true);
-        var sealed = new Handshake.Client(first.hello(), "Steve", new Handshake.Request(false, "password1")).sealed();
+        var sealed = new Handshake.Client(first.hello(), "Steve", Handshake.Request.login("password1")).sealed();
         assertThrows("another connection", GeneralSecurityException.class,
                 () -> new Handshake.Server(identity, "Steve", true).open(sealed));
 
         Handshake.Server other = new Handshake.Server(identity, "Steve", true);
-        var wrongName = new Handshake.Client(other.hello(), "Alex", new Handshake.Request(false, "password1")).sealed();
+        var wrongName = new Handshake.Client(other.hello(), "Alex", Handshake.Request.login("password1")).sealed();
         assertThrows("another name", GeneralSecurityException.class, () -> other.open(wrongName));
 
         byte[] damaged = sealed.ciphertext().clone();
@@ -122,7 +135,7 @@ public class CryptoTest {
         Handshake.Server impostor = new Handshake.Server(ServerIdentity.loadOrCreate(file), "Steve", true);
         Handshake.Hello forged = new Handshake.Hello(true, identity.publicKey(),
                 impostor.hello().serverEphemeral(), impostor.hello().nonce());
-        var client = new Handshake.Client(forged, "Steve", new Handshake.Request(false, "password1"));
+        var client = new Handshake.Client(forged, "Steve", Handshake.Request.login("password1"));
         assertThrows(GeneralSecurityException.class, () -> impostor.open(client.sealed()));
         assertThrows(GeneralSecurityException.class, () -> client.openReply(new byte[Handshake.SEALED_REPLY_BYTES]));
     }
@@ -140,8 +153,11 @@ public class CryptoTest {
     @Test
     public void generatedPasswordsAreStrongAndTypeable() {
         String password = Passwords.generate();
-        assertEquals(43, password.length());
-        assertTrue(password.matches("[A-Za-z0-9_-]+"));
+        assertEquals(24, password.length());
+        for (int i = 0; i < 500; i++) {
+            assertTrue(Passwords.generate().matches("[A-Za-z0-9&&[^Il1Oo0]]+"));
+        }
+        assertEquals("every character once", 56, Passwords.ALPHABET.chars().distinct().count());
         assertNotEquals(password, Passwords.generate());
         assertTrue(Passwords.isAcceptable(password, "Steve", 8));
         assertFalse(Passwords.isAcceptable("short", "Steve", 8));
