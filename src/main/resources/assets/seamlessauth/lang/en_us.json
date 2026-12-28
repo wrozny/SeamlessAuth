@@ -1,6 +1,4 @@
 {
-  "seamlessauth.status.logged_in": "Logged in automatically",
-  "seamlessauth.status.registered": "Account created. The password is saved in this Minecraft installation, and future logins are automatic.",
   "seamlessauth.status.bad_password": "Wrong password.",
   "seamlessauth.status.not_registered": "This name has no password yet. Use /register.",
   "seamlessauth.status.already_registered": "This name already has a password. Use /login.",

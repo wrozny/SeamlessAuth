@@ -7,10 +7,25 @@ A Minecraft mod (Forge 1.20.1) that adds password login to servers running in of
 | with the mod | a password is generated and registered automatically | automatic login |
 | without the mod | `/register <password> <password>` | `/login <password>` |
 
-- **Until they log in, players can do nothing:** no moving, digging, chatting or touching the inventory. Other players do not see them, and mobs do not attack them. They wait at the world spawn, so nobody learns where the owner of a name left the game. With `forceSeamlessLogin = true` such players do not get in at all: the server checks the saved password while connecting.
+- **Until they log in, players can do nothing:** no moving, digging, chatting or touching the inventory. Other players do not see them, and mobs do not attack them. They wait at the world spawn, so nobody learns where the owner of a name left the game.
 - **Nobody can kick a logged-in player** by joining under the same name.
 - **The server stores only password hashes**, and a client with the mod sends the password encrypted.
 - **An operator can unlock a player** who lost their password: `/seamlessauth unlock <name>`.
+
+### Two modes
+
+The table above describes the normal mode. The operator can choose a stricter one with `forceSeamlessLogin = true` in `config/seamlessauth-server.toml`:
+
+| | Normal mode (default) | `forceSeamlessLogin = true` |
+| --- | --- | --- |
+| Password checked | after joining | while connecting |
+| Right password saved | logs in automatically | joins at once |
+| No saved password for a taken name | waits at the spawn and must type `/login` | refused, never enters the world |
+| Player without the mod | `/register` and `/login` | refused |
+
+In both modes, a new name belongs to the first person who joins with it. Use the whitelist to decide who may do that.
+
+The mod shows a hint about `/register` or `/login` only to a player who has to type it. A successful login shows no message.
 
 The mod does not need any other mods. It was made with the TerraFirmaGreg-Modern 0.13.21 modpack (Forge 47.4.13) in mind.
 
@@ -29,7 +44,9 @@ You need Minecraft 1.20.1 with Forge 47. The same `.jar` file works on both side
 
 **Client (optional)**
 
-Put the file in the `mods/` folder of your game instance. After updating a modpack, check that it is still there.
+Put the file in the `mods/` folder of your game instance. After updating a modpack, check that it is still there. With `forceSeamlessLogin = true`, every player needs the mod.
+
+**Updating:** replace the file on the server and on all clients at the same time. A player with a different version of the mod may not be able to join.
 
 ## For players with the mod
 
@@ -44,7 +61,9 @@ Generated passwords have 24 letters and digits, without the ones that are easy t
 | `/authclient password` | copies the password to the clipboard, so you can log in from a computer without the mod |
 | `/authclient trust` | confirms a new server key or address |
 
-If you set your password earlier without the mod, type `/login <password>` one more time. The mod will remember it.
+If you set your password earlier without the mod, type `/login <password>` one more time. The mod will remember it. This works only in the normal mode; with `forceSeamlessLogin = true`, ask an operator to unlock your name.
+
+If the server's key or address has changed, the mod does not send the password until you confirm it: with `/authclient trust`, or on the screen shown when `forceSeamlessLogin` is on.
 
 ## Building
 
@@ -83,7 +102,7 @@ The first build takes a few minutes, later ones are much faster. Do not use the 
 
 ### Prebuilt file from GitHub Actions
 
-GitHub builds the mod after every change, so you do not have to install anything:
+GitHub builds the mod after every change, so you do not have to install anything. If there is no successful run, [build the mod yourself](#step-by-step).
 
 1. Open the [Actions](https://github.com/wrozny/SeamlessAuth/actions) tab and select the latest successful **Build** run.
 2. Download `seamlessauth` from the **Artifacts** section and unpack it. The `.jar` file is inside.

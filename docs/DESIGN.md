@@ -82,7 +82,7 @@ After larger changes, go through everything in order. Do steps 1–3 on plain Fo
 1. `gradlew build` finishes without errors and the 26 tests pass (one is skipped on Windows).
 2. `gradlew runServer`: the first time, accept the EULA in `run/server/eula.txt`, set `online-mode=false` in `run/server/server.properties` and start it again. The log shows `Seamless Auth: 0 accounts`.
 3. `gradlew runClient`, join `localhost`:
-   - [ ] the first join shows "Account created", the second logs in without asking;
+   - [ ] the first join creates the account and the second logs in, both without a message or a question;
    - [ ] `accounts.json` contains a hash, not the password;
    - [ ] Mods → Seamless Auth → Config shows, hides and copies the password;
    - [ ] after changing the password there, the next join logs in automatically, and the old password no longer works.
