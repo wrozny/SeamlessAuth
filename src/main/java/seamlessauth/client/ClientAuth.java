@@ -78,8 +78,6 @@ public final class ClientAuth {
     @Nullable private static CredentialStore credentials;
     /** Shown instead of the game's screen when the login ends before joining. */
     @Nullable private static Screen afterDisconnect;
-    /** Shown in the chat as soon as there is one. */
-    @Nullable private static Component afterJoining;
 
     private ClientAuth() {}
 
@@ -153,9 +151,6 @@ public final class ClientAuth {
             LOGGER.error("Cannot save the password", e);
             show(text("store_unwritable").withStyle(ChatFormatting.RED));
         }
-        Component message = text("status." + status.name().toLowerCase(Locale.ROOT)).withStyle(ChatFormatting.GREEN);
-        // A login nobody had to type needs no line in the chat, only a note above the hotbar.
-        Minecraft.getInstance().player.displayClientMessage(message, !current.attemptWasTyped && status == AuthStatus.LOGGED_IN);
     }
 
     private static void finishChange(Session current, AuthStatus status) {
@@ -187,7 +182,6 @@ public final class ClientAuth {
         current.beforeJoining = true;
         session = current;
         afterDisconnect = null;
-        afterJoining = null;
         try {
             credentials();
         } catch (IOException e) {
@@ -264,9 +258,6 @@ public final class ClientAuth {
             decline(text("store_unwritable"), answer);
             return;
         }
-        if (status == AuthStatus.REGISTERED) {
-            afterJoining = text("status.registered").withStyle(ChatFormatting.GREEN);
-        }
         answer.accept(LoginExchange.Answer.of(LoginExchange.Kind.DONE));
     }
 
@@ -313,14 +304,6 @@ public final class ClientAuth {
             Screen replacement = afterDisconnect;
             afterDisconnect = null;
             event.setNewScreen(replacement);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onJoined(ClientPlayerNetworkEvent.LoggingIn event) {
-        if (afterJoining != null) {
-            event.getPlayer().displayClientMessage(afterJoining, false);
-            afterJoining = null;
         }
     }
 

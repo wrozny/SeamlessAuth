@@ -1,6 +1,4 @@
 {
-  "seamlessauth.status.logged_in": "Zalogowano automatycznie",
-  "seamlessauth.status.registered": "Konto utworzone. Hasło zapisano w tej instalacji Minecrafta, następne logowania będą automatyczne.",
   "seamlessauth.status.bad_password": "Złe hasło.",
   "seamlessauth.status.not_registered": "Ten nick nie ma jeszcze hasła. Użyj /register.",
   "seamlessauth.status.already_registered": "Ten nick ma już hasło. Użyj /login.",

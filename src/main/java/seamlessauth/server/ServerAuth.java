@@ -439,7 +439,10 @@ public final class ServerAuth {
             return;
         }
         runAttempt(current, session, () -> new Attempt(check(current, session, register, password), null), attempt -> {
-            player.sendSystemMessage(describe(attempt.status));
+            // A successful login speaks for itself: the player can move.
+            if (!attempt.status.isSuccess()) {
+                player.sendSystemMessage(describeFailure(attempt.status));
+            }
             finish(current, session, attempt.status);
         });
     }
@@ -599,11 +602,9 @@ public final class ServerAuth {
         LOGGER.info("{} {}", session.name, status == AuthStatus.REGISTERED ? "registered and logged in" : "logged in");
     }
 
-    private static Component describe(AuthStatus status) {
+    private static Component describeFailure(AuthStatus status) {
         return switch (status) {
-            case LOGGED_IN -> Messages.LOGGED_IN.success();
-            case REGISTERED -> Messages.REGISTERED.success();
-            case CHANGED -> Messages.PASSWORD_CHANGED.success();
+            case LOGGED_IN, REGISTERED, CHANGED -> throw new IllegalArgumentException(status.name());
             case BAD_PASSWORD -> Messages.BAD_PASSWORD.error();
             case NOT_REGISTERED -> Messages.NOT_REGISTERED.error();
             case ALREADY_REGISTERED -> Messages.ALREADY_REGISTERED.error();
