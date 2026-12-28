@@ -1,0 +1,55 @@
+plugins {
+    id 'java-library'
+    // The same plugin and version that TerraFirmaGreg's own Core mod is built with
+    id 'net.neoforged.moddev.legacyforge' version '2.0.119'
+}
+
+group = 'seamlessauth'
+version = mod_version
+base.archivesName = "${mod_id}-forge-${minecraft_version}"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+legacyForge {
+    version = "${minecraft_version}-${forge_version}"
+
+    runs {
+        client {
+            client()
+            gameDirectory = file('run/client')
+        }
+        server {
+            server()
+            gameDirectory = file('run/server')
+            programArgument '--nogui'
+        }
+    }
+
+    mods {
+        seamlessauth {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // The tests cover seamlessauth.core, which does not depend on Minecraft
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+}
+
+processResources {
+    def values = [mod_id: mod_id, mod_name: mod_name, mod_version: mod_version, minecraft_version: minecraft_version]
+    inputs.properties(values)
+    filesMatching('META-INF/mods.toml') {
+        expand(values)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

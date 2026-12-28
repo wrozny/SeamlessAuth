@@ -1,0 +1,502 @@
+package seamlessauth.server;
+
+import com.mojang.brigadier.context.ParsedCommandNode;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraftforge.event.CommandEvent;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerNegotiationEvent;
+import net.minecraftforge.event.entity.player.PlayerXpEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.network.NetworkDirection;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import seamlessauth.SeamlessAuth;
+import seamlessauth.core.AccountStore;
+import seamlessauth.core.AttemptLimiter;
+import seamlessauth.core.AuthStatus;
+import seamlessauth.core.Handshake;
+import seamlessauth.core.NameClaims;
+import seamlessauth.core.PasswordHasher;
+import seamlessauth.core.Passwords;
+import seamlessauth.core.ServerIdentity;
+import seamlessauth.net.Network;
+
+/** The server half: decides who may use which name. Does nothing in single-player and LAN worlds. */
+public final class ServerAuth {
+    public static final ServerAuth INSTANCE = new ServerAuth();
+    private static final Logger LOGGER = SeamlessAuth.LOGGER;
+
+    /** Same characters as a brigadier word, so an operator can always type the name after /seamlessauth unlock. */
+    private static final Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9_.+-]{1,16}");
+    private static final long PROMPT_INTERVAL = TimeUnit.SECONDS.toNanos(10);
+    private static final long NOTICE_INTERVAL = TimeUnit.SECONDS.toNanos(2);
+    private static final int CORRECTION_INTERVAL_TICKS = 5;
+
+    /** Everything that exists only while a dedicated server runs. */
+    private record Running(MinecraftServer server, ServerIdentity identity, AccountStore accounts, PasswordHasher hasher,
+                           ExecutorService workers, AttemptLimiter failures, AttemptLimiter registrations,
+                           NameClaims<AuthSession> claims, Set<AuthSession> waiting) {}
+
+    @Nullable private volatile Running running;
+    private int ticks;
+
+    private ServerAuth() {}
+
+    // ---- Server lifecycle ----
+
+    @SubscribeEvent
+    public void onServerAboutToStart(ServerAboutToStartEvent event) {
+        MinecraftServer server = event.getServer();
+        if (!server.isDedicatedServer()) {
+            return;
+        }
+        Path directory = FMLPaths.GAMEDIR.get().resolve("seamlessauth").resolve("server");
+        try {
+            ServerIdentity identity = ServerIdentity.loadOrCreate(directory.resolve("identity.json"));
+            AccountStore accounts = AccountStore.load(directory.resolve("accounts.json"));
+            running = new Running(server, identity, accounts, new PasswordHasher(ServerConfig.PBKDF2_ITERATIONS.get()),
+                    newWorkers(),
+                    new AttemptLimiter(ServerConfig.FAILURES_PER_IP.get(), TimeUnit.MINUTES.toNanos(10), System::nanoTime),
+                    new AttemptLimiter(ServerConfig.REGISTRATIONS_PER_IP.get(), TimeUnit.HOURS.toNanos(1), System::nanoTime),
+                    new NameClaims<>(), ConcurrentHashMap.newKeySet());
+            LOGGER.info("Seamless Auth: {} accounts, server key fingerprint {}", accounts.names().size(), identity.fingerprint());
+        } catch (IOException e) {
+            // Starting without the account table would let anyone take any name.
+            throw new IllegalStateException("Seamless Auth cannot read its files. The server will not start.", e);
+        }
+    }
+
+    @SubscribeEvent
+    public void onServerStopped(ServerStoppedEvent event) {
+        Running current = running;
+        running = null;
+        if (current != null) {
+            current.workers.shutdown();
+        }
+    }
+
+    /** Hashing is slow on purpose, so it runs here instead of on the server thread. The queue bounds memory and CPU use. */
+    private static ExecutorService newWorkers() {
+        return new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(64), task -> {
+            Thread thread = new Thread(task, "Seamless Auth worker");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    /** The state if passwords are being enforced, otherwise null. */
+    @Nullable
+    private Running enforcing() {
+        Running current = running;
+        boolean active = current != null
+                && (!current.server.usesAuthentication() || ServerConfig.ENABLE_IN_ONLINE_MODE.get());
+        return active ? current : null;
+    }
+
+    // ---- Joining ----
+
+    /** Runs in the login phase, before the player enters the world and before the game kicks an earlier player with this name. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onNegotiation(PlayerNegotiationEvent event) {
+        Running current = enforcing();
+        if (current == null) {
+            return;
+        }
+        Connection connection = event.getConnection();
+        String name = event.getProfile().getName();
+        if (name == null || !VALID_NAME.matcher(name).matches()) {
+            refuse(connection, Messages.BAD_NAME.error());
+            return;
+        }
+        Optional<AccountStore.Account> account = current.accounts.find(name);
+        if (account.isPresent() && !account.get().name().equals(name)) {
+            refuse(connection, Messages.WRONG_CASE.error(account.get().name()));
+            return;
+        }
+
+        AuthSession session;
+        try {
+            session = AuthSession.open(name, connection);
+        } catch (RuntimeException e) {
+            LOGGER.error("Cannot guard the connection of {}", name, e);
+            refuse(connection, Messages.INTERNAL_ERROR.error());
+            return;
+        }
+        Optional<AuthSession> owner = current.claims.owner(name);
+        if (owner.isPresent() && !(ServerConfig.SAME_IP_TAKEOVER.get() && session.sharesAddressWith(owner.get()))) {
+            LOGGER.warn("Refused a second connection as {} from {}", name, connection.getRemoteAddress());
+            refuse(connection, Messages.NAME_IN_USE.error());
+            return;
+        }
+        current.claims.enter(name, session);
+        connection.channel().closeFuture().addListener(future -> {
+            current.claims.leave(name, session);
+            current.waiting.remove(session);
+        });
+    }
+
+    private static void refuse(Connection connection, Component reason) {
+        connection.send(new ClientboundLoginDisconnectPacket(reason));
+        connection.disconnect(reason);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        Running current = enforcing();
+        if (current == null || !(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        AuthSession session = AuthSession.of(player);
+        if (session == null) {
+            LOGGER.error("{} joined without passing the login check", player.getGameProfile().getName());
+            player.connection.disconnect(Messages.INTERNAL_ERROR.error());
+            return;
+        }
+        long now = System.nanoTime();
+        session.player = player;
+        session.anchor = anchorOf(player);
+        session.joinedAt = now;
+        session.lastPromptAt = now;
+        session.hasClientMod = Network.CHANNEL.isRemotePresent(session.connection);
+        current.waiting.add(session);
+
+        if (session.hasClientMod) {
+            boolean registered = current.accounts.find(session.name).isPresent();
+            session.handshake = new Handshake.Server(current.identity, session.name, registered);
+            Network.CHANNEL.sendTo(new Network.HelloPacket(session.handshake.hello()), session.connection,
+                    NetworkDirection.PLAY_TO_CLIENT);
+        } else if (ServerConfig.REQUIRE_CLIENT_MOD.get()) {
+            player.connection.disconnect(Messages.CLIENT_MOD_REQUIRED.error());
+        } else {
+            sendPrompt(current, session);
+        }
+    }
+
+    /** Respawning replaces the player object while the connection stays the same. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            AuthSession session = AuthSession.of(player);
+            if (session != null) {
+                session.player = player;
+                session.anchor = anchorOf(player);
+            }
+        }
+    }
+
+    // ---- Attempts ----
+
+    /** A request from the client mod. */
+    public void onSealedRequest(ServerPlayer player, Handshake.Sealed sealed) {
+        Running current = enforcing();
+        AuthSession session = AuthSession.of(player);
+        if (current == null || session == null || session.handshake == null
+                || session.isAuthenticated() || session.attemptRunning) {
+            return;
+        }
+        runAttempt(current, session, () -> {
+            Handshake.Opened opened = session.handshake.open(sealed);
+            Handshake.Request request = opened.request();
+            AuthStatus status = check(current, session, request.register(), request.password());
+            return new Attempt(status, opened.sealReply(status));
+        }, attempt -> {
+            Network.CHANNEL.sendTo(new Network.ReplyPacket(attempt.sealedReply), session.connection,
+                    NetworkDirection.PLAY_TO_CLIENT);
+            finish(current, session, attempt.status);
+        });
+    }
+
+    /** /login or /register typed by a player without the client mod. */
+    void onChatAttempt(ServerPlayer player, boolean register, String password) {
+        Running current = enforcing();
+        AuthSession session = AuthSession.of(player);
+        if (current == null || session == null || session.isAuthenticated()) {
+            player.sendSystemMessage(Messages.ALREADY_LOGGED_IN.text());
+            return;
+        }
+        if (session.attemptRunning) {
+            return;
+        }
+        runAttempt(current, session, () -> new Attempt(check(current, session, register, password), null), attempt -> {
+            player.sendSystemMessage(describe(attempt.status));
+            finish(current, session, attempt.status);
+        });
+    }
+
+    private record Attempt(AuthStatus status, @Nullable byte[] sealedReply) {}
+
+    private interface AttemptTask {
+        Attempt run() throws GeneralSecurityException, IOException;
+    }
+
+    /** Runs the slow part on a worker, then returns to the server thread. */
+    private void runAttempt(Running current, AuthSession session, AttemptTask task, Consumer<Attempt> onDone) {
+        session.attemptRunning = true;
+        try {
+            current.workers.execute(() -> {
+                Attempt attempt;
+                try {
+                    attempt = task.run();
+                } catch (GeneralSecurityException e) {
+                    LOGGER.warn("Undecryptable login request for {} from {}", session.name, session.connection.getRemoteAddress());
+                    current.server.execute(() -> session.player.connection.disconnect(Messages.INTERNAL_ERROR.error()));
+                    return;
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("Login attempt of {} failed", session.name, e);
+                    current.server.execute(() -> session.player.connection.disconnect(Messages.INTERNAL_ERROR.error()));
+                    return;
+                }
+                current.server.execute(() -> {
+                    session.attemptRunning = false;
+                    if (session.connection.isConnected()) {
+                        onDone.accept(attempt);
+                    }
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            session.attemptRunning = false;
+            if (session.hasClientMod) {
+                // The client is waiting for an encrypted reply that cannot be produced, so let it start over.
+                session.player.connection.disconnect(Messages.BUSY.error());
+            } else {
+                session.player.sendSystemMessage(Messages.BUSY.error());
+            }
+        }
+    }
+
+    /** Runs on a worker thread. */
+    private static AuthStatus check(Running current, AuthSession session, boolean register, String password) throws IOException {
+        if (current.failures.isBlocked(session.failureKey())) {
+            return AuthStatus.THROTTLED;
+        }
+        Optional<AccountStore.Account> account = current.accounts.find(session.name);
+        if (register) {
+            if (account.isPresent()) {
+                return AuthStatus.ALREADY_REGISTERED;
+            }
+            if (!Passwords.isAcceptable(password, session.name, ServerConfig.MIN_PASSWORD_LENGTH.get())) {
+                return AuthStatus.UNACCEPTABLE_PASSWORD;
+            }
+            String registrationKey = session.registrationKey();
+            if (registrationKey != null && current.registrations.isBlocked(registrationKey)) {
+                return AuthStatus.THROTTLED;
+            }
+            if (!current.accounts.register(session.name, current.hasher.hash(password))) {
+                return AuthStatus.ALREADY_REGISTERED;
+            }
+            if (registrationKey != null) {
+                current.registrations.record(registrationKey);
+            }
+            return AuthStatus.REGISTERED;
+        }
+
+        if (account.isEmpty()) {
+            return AuthStatus.NOT_REGISTERED;
+        }
+        if (!Passwords.isWellFormed(password) || !current.hasher.verify(password, account.get().hash())) {
+            current.failures.record(session.failureKey());
+            return AuthStatus.BAD_PASSWORD;
+        }
+        if (current.hasher.needsRehash(account.get().hash())) {
+            current.accounts.upgradeHash(account.get(), current.hasher.hash(password));
+        }
+        return AuthStatus.LOGGED_IN;
+    }
+
+    private void finish(Running current, AuthSession session, AuthStatus status) {
+        ServerPlayer player = session.player;
+        if (!status.isSuccess()) {
+            if (status == AuthStatus.BAD_PASSWORD) {
+                LOGGER.warn("Wrong password for {} from {}", session.name, session.connection.getRemoteAddress());
+                if (++session.failures >= ServerConfig.ATTEMPTS_PER_CONNECTION.get()) {
+                    player.connection.disconnect(Messages.THROTTLED.error());
+                }
+            } else if (status == AuthStatus.THROTTLED) {
+                player.connection.disconnect(Messages.THROTTLED.error());
+            }
+            return;
+        }
+        // An operator may have unlocked the name while the password was being checked.
+        boolean accountExists = current.accounts.find(session.name).isPresent();
+        Optional<List<AuthSession>> displaced = accountExists
+                ? current.claims.authenticate(session.name, session) : Optional.empty();
+        if (displaced.isEmpty()) {
+            player.connection.disconnect(Messages.NAME_IN_USE.error());
+            return;
+        }
+        for (AuthSession other : displaced.get()) {
+            other.connection.disconnect(Messages.NAME_IN_USE.error());
+        }
+        current.waiting.remove(session);
+        session.markAuthenticated();
+        // The gate withheld these until now.
+        player.inventoryMenu.sendAllDataToRemote();
+        if (player.containerMenu != player.inventoryMenu) {
+            player.containerMenu.sendAllDataToRemote();
+        }
+        LOGGER.info("{} {}", session.name, status == AuthStatus.REGISTERED ? "registered and logged in" : "logged in");
+    }
+
+    private static Component describe(AuthStatus status) {
+        return switch (status) {
+            case LOGGED_IN -> Messages.LOGGED_IN.success();
+            case REGISTERED -> Messages.REGISTERED.success();
+            case BAD_PASSWORD -> Messages.BAD_PASSWORD.error();
+            case NOT_REGISTERED -> Messages.NOT_REGISTERED.error();
+            case ALREADY_REGISTERED -> Messages.ALREADY_REGISTERED.error();
+            case UNACCEPTABLE_PASSWORD -> Messages.UNACCEPTABLE_PASSWORD.error(
+                    ServerConfig.MIN_PASSWORD_LENGTH.get(), Passwords.MAX_LENGTH);
+            case THROTTLED -> Messages.THROTTLED.error();
+        };
+    }
+
+    // ---- Holding players who have not logged in ----
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        Running current = running;
+        if (event.phase != TickEvent.Phase.END || current == null) {
+            return;
+        }
+        ticks++;
+        long now = System.nanoTime();
+        for (AuthSession session : current.waiting) {
+            ServerPlayer player = session.player;
+            if (!session.connection.isConnected()) {
+                continue;
+            }
+            if (now - session.joinedAt > TimeUnit.SECONDS.toNanos(ServerConfig.LOGIN_TIMEOUT_SECONDS.get())) {
+                current.waiting.remove(session);
+                player.connection.disconnect(Messages.TIMEOUT.error());
+                continue;
+            }
+            session.anchor = anchorOf(player);
+            if (session.strayed && ticks % CORRECTION_INTERVAL_TICKS == 0) {
+                session.strayed = false;
+                if (!player.isPassenger() && !player.isDeadOrDying()) {
+                    player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+                }
+            }
+            if (session.triedToAct && now - session.lastNoticeAt > NOTICE_INTERVAL) {
+                session.triedToAct = false;
+                session.lastNoticeAt = now;
+                player.sendSystemMessage(Messages.NOT_LOGGED_IN.error());
+            }
+            if (!session.attemptRunning && now - session.lastPromptAt > PROMPT_INTERVAL) {
+                session.lastPromptAt = now;
+                sendPrompt(current, session);
+            }
+        }
+    }
+
+    private static void sendPrompt(Running current, AuthSession session) {
+        boolean registered = current.accounts.find(session.name).isPresent();
+        session.player.sendSystemMessage((registered ? Messages.PROMPT_LOGIN : Messages.PROMPT_REGISTER).prompt());
+    }
+
+    private static AuthSession.Anchor anchorOf(ServerPlayer player) {
+        return new AuthSession.Anchor(player.getX(), player.getY(), player.getZ());
+    }
+
+    private static boolean isHeld(@Nullable Entity entity) {
+        if (!(entity instanceof ServerPlayer player)) {
+            return false;
+        }
+        AuthSession session = AuthSession.of(player);
+        return session != null && !session.isAuthenticated();
+    }
+
+    /** The owner of the name should not lose items because someone else, or a slow client, is standing there. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onAttack(LivingAttackEvent event) {
+        if (isHeld(event.getEntity()) || isHeld(event.getSource().getEntity())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onItemPickup(EntityItemPickupEvent event) {
+        if (isHeld(event.getEntity())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onXpPickup(PlayerXpEvent.PickupXp event) {
+        if (isHeld(event.getEntity())) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** Second line of defense behind the packet gate, for commands that other mods run on a player's behalf. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onCommand(CommandEvent event) {
+        var parsed = event.getParseResults().getContext();
+        List<ParsedCommandNode<CommandSourceStack>> nodes = parsed.getNodes();
+        if (isHeld(parsed.getSource().getEntity())
+                && (nodes.isEmpty() || !AuthCommands.isAuthCommand(nodes.get(0).getNode().getName()))) {
+            event.setCanceled(true);
+        }
+    }
+
+    // ---- Commands ----
+
+    @SubscribeEvent
+    public void onRegisterCommands(RegisterCommandsEvent event) {
+        AuthCommands.register(event.getDispatcher());
+    }
+
+    /** Empty while no dedicated server is enforcing passwords. */
+    Optional<AccountStore> accounts() {
+        return Optional.ofNullable(enforcing()).map(Running::accounts);
+    }
+
+    Optional<String> fingerprint() {
+        return Optional.ofNullable(enforcing()).map(current -> current.identity.fingerprint());
+    }
+
+    /** Deletes the hash and disconnects whoever is using the name. Returns the removed account, if there was one. */
+    Optional<AccountStore.Account> unlock(String name) throws IOException {
+        Running current = enforcing();
+        if (current == null) {
+            return Optional.empty();
+        }
+        Optional<AccountStore.Account> removed = current.accounts.remove(name);
+        if (removed.isPresent()) {
+            current.failures.clear("name:" + AccountStore.key(name));
+            ServerPlayer online = current.server.getPlayerList().getPlayerByName(name);
+            if (online != null) {
+                online.connection.disconnect(Messages.RESET_BY_OPERATOR.text());
+            }
+        }
+        return removed;
+    }
+}
