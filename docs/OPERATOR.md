@@ -1,80 +1,80 @@
-# Instrukcja operatora serwera
+# Server operator guide
 
-## Pierwsze uruchomienie
+## First start
 
-1. Włącz whitelistę (`/whitelist on`), jeśli na serwerze są już postacie graczy. Dopóki nick nie ma hasła, przejmie go pierwsza osoba, która wejdzie i je ustawi.
-2. Wrzuć mod do `mods/`, ustaw `online-mode=false` i uruchom serwer. W logu powinno pojawić się `Seamless Auth: 0 accounts, server key fingerprint ...`.
-3. **Zarejestruj najpierw nicki wszystkich operatorów.** Niezabezpieczony nick operatora daje obcej osobie pełną władzę nad serwerem.
-4. Poproś pozostałych graczy o wejście i ustawienie haseł.
+1. Turn on the whitelist (`/whitelist on`) if the server already has player characters. Until a name has a password, the first person to join and set one takes it.
+2. Put the mod in `mods/`, set `online-mode=false` and start the server. The log should show `Seamless Auth: 0 accounts, server key fingerprint ...`.
+3. **Register the names of all operators first.** An unprotected operator name gives a stranger full control of the server.
+4. Ask the other players to join and set their passwords.
 
-## Odblokowanie gracza
+## Unlocking a player
 
-Gdy gracz zgubił hasło albo skasował instalację gry:
+When a player has lost their password or deleted their game installation:
 
 ```
-/seamlessauth unlock Nick
+/seamlessauth unlock Name
 ```
 
-W konsoli serwera wpisz to samo bez ukośnika. Komenda usuwa hash i rozłącza gracza, jeśli jest na serwerze. Postać, ekwipunek i postępy zostają.
+In the server console, type the same without the slash. The command deletes the hash and disconnects the player if they are online. The character, inventory and progress stay.
 
-**Nick jest od tej chwili wolny:** przejmie go pierwsza osoba, która wejdzie i ustawi hasło. Umów się z graczem, żeby wszedł od razu.
+**The name is free from that moment on:** the first person to join and set a password takes it. Arrange for the player to join right away.
 
-Jeśli gracz ma mod i zapisane hasło, zarejestruje się ponownie tym samym hasłem. Jeżeli odblokowujesz konto dlatego, że hasło wyciekło, gracz musi przed wejściem usunąć u siebie `seamlessauth/client/credentials.json` (usuwa to hasła do wszystkich serwerów).
+If the player has the mod and a saved password, they register again with the same password. If you are unlocking the account because the password leaked, the player must delete `seamlessauth/client/credentials.json` on their computer before joining (this removes their passwords for all servers).
 
-## Komendy
+## Commands
 
-Wymagają uprawnień operatora poziomu 3 lub konsoli.
+They require operator level 3 or the console.
 
-| Komenda | Działanie |
+| Command | What it does |
 | --- | --- |
-| `/seamlessauth unlock <nick>` | usuwa hash hasła i zwalnia nick |
-| `/seamlessauth info <nick>` | pokazuje, kiedy nick został zarejestrowany |
-| `/seamlessauth fingerprint` | pokazuje odcisk klucza serwera, który gracze mogą porównać |
+| `/seamlessauth unlock <name>` | deletes the password hash and frees the name |
+| `/seamlessauth info <name>` | shows when the name was registered |
+| `/seamlessauth fingerprint` | shows the server key fingerprint, which players can compare |
 
-## Pliki i kopie zapasowe
+## Files and backups
 
-Oba pliki są w `seamlessauth/server/` w folderze serwera, poza folderem świata. **Dodaj ten folder do kopii zapasowych.**
+Both files are in `seamlessauth/server/` in the server folder, outside the world folder. **Include this folder in your backups.**
 
-| Plik | Zawartość | Po utracie |
+| File | Contents | If lost |
 | --- | --- | --- |
-| `accounts.json` | nicki i hashe haseł | wszystkie nicki są wolne |
-| `identity.json` | klucz prywatny serwera | gracze z modem dostają ostrzeżenie i muszą wpisać `/authclient trust` |
+| `accounts.json` | names and password hashes | all names are free |
+| `identity.json` | the server's private key | players with the mod get a warning and must type `/authclient trust` |
 
-Nie udostępniaj żadnego z nich. Gdy plik jest uszkodzony, serwer celowo się nie uruchomi: start z pustą listą kont pozwoliłby każdemu przejąć dowolny nick. Przywróć wtedy kopię. Przy przenoszeniu serwera skopiuj cały folder. Nie edytuj `accounts.json`, gdy serwer działa.
+Do not share either of them. If a file is damaged, the server deliberately does not start: starting with an empty account list would let anyone take any name. Restore a backup in that case. When moving the server, copy the whole folder. Do not edit `accounts.json` while the server is running.
 
-## Konfiguracja
+## Configuration
 
-Plik `config/seamlessauth-server.toml`. Po zmianie uruchom serwer ponownie.
+The file is `config/seamlessauth-server.toml`. Restart the server after changing it.
 
-| Opcja | Domyślnie | Znaczenie |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `language` | `EN` | język wiadomości serwera, `EN` albo `PL` |
-| `loginTimeoutSeconds` | `120` | czas na zalogowanie |
-| `attemptsPerConnection` | `5` | błędne hasła do rozłączenia |
-| `failuresPerIp` | `15` | błędne hasła z jednego IP na 10 minut, `0` wyłącza |
-| `registrationsPerIp` | `5` | nowe konta z jednego IP na godzinę, `0` wyłącza |
-| `minPasswordLength` | `8` | minimalna długość hasła |
-| `pbkdf2Iterations` | `210000` | koszt hashowania |
-| `adminPermissionLevel` | `3` | poziom operatora wymagany do komend |
-| `requireClientMod` | `false` | `true` wpuszcza tylko graczy z modem |
-| `sameIpTakeover` | `true` | gracz po zerwaniu połączenia wraca od razu, jeśli ma to samo IP |
-| `enableInOnlineMode` | `false` | wymaga haseł także przy `online-mode=true` |
+| `language` | `EN` | language of server messages, `EN` or `PL` |
+| `loginTimeoutSeconds` | `120` | time to log in |
+| `attemptsPerConnection` | `5` | wrong passwords before disconnecting |
+| `failuresPerIp` | `15` | wrong passwords from one IP in 10 minutes, `0` turns it off |
+| `registrationsPerIp` | `5` | new accounts from one IP in an hour, `0` turns it off |
+| `minPasswordLength` | `8` | minimum password length |
+| `pbkdf2Iterations` | `210000` | cost of hashing |
+| `adminPermissionLevel` | `3` | operator level required for the commands |
+| `requireClientMod` | `false` | `true` admits only players with the mod |
+| `sameIpTakeover` | `true` | after a lost connection, a player returns at once if they have the same IP |
+| `enableInOnlineMode` | `false` | requires passwords with `online-mode=true` too |
 
-**Tunel lub proxy** (np. playit.gg, ngrok, Velocity): serwer widzi wtedy wszystkich graczy pod jednym adresem. Jeśli jest to adres tego samego komputera, mod sam dostosowuje limity. Jeśli tunel działa na innej maszynie, ustaw `failuresPerIp = 0`, `registrationsPerIp = 0` i `sameIpTakeover = false`.
+**Tunnel or proxy** (such as playit.gg, ngrok, Velocity): the server then sees all players under one address. If it is the address of the same computer, the mod adjusts the limits by itself. If the tunnel runs on another machine, set `failuresPerIp = 0`, `registrationsPerIp = 0` and `sameIpTakeover = false`.
 
-## Przed czym mod nie chroni
+## What the mod does not protect against
 
-- **Hasło gracza bez moda idzie przez sieć otwartym tekstem**, bo tryb offline nie szyfruje połączenia. Mod na kliencie szyfruje hasło. `requireClientMod = true` usuwa ten problem całkowicie.
-- **Po zalogowaniu połączenie nadal nie jest szyfrowane.** Ktoś, kto kontroluje sieć między graczem a serwerem, może przejąć trwającą sesję, choć nie pozna hasła klienta z modem. Pełną ochronę daje VPN, np. WireGuard lub Tailscale.
-- **Osoba, która wejdzie na cudzy nick bez hasła, przez chwilę widzi miejsce, w którym stoi postać**, aż do rozłączenia. Widzi też wiadomości systemowe, np. kto wszedł na serwer. Nie widzi ekwipunku ani czatu graczy, w tym prywatnych wiadomości, i nie może nic zrobić.
-- **Kto skopiuje graczowi plik `credentials.json`, może się na niego zalogować.**
-- Mod nie przeszedł zewnętrznego audytu bezpieczeństwa.
+- **The password of a player without the mod travels over the network in plain text**, because offline mode does not encrypt the connection. The client mod encrypts the password. `requireClientMod = true` removes this problem completely.
+- **The connection is still not encrypted after login.** Someone who controls the network between the player and the server can take over an ongoing session, although they will not learn the password of a client with the mod. A VPN such as WireGuard or Tailscale gives full protection.
+- **Someone who joins under another player's name without the password briefly sees the place where the character stands**, until they are disconnected. They also see system messages, such as who joined the server. They do not see the inventory or player chat, including private messages, and cannot do anything.
+- **Anyone who copies a player's `credentials.json` can log in as that player.**
+- The mod has not had an external security audit.
 
-## Typowe problemy
+## Common problems
 
-| Objaw | Co zrobić |
+| Symptom | What to do |
 | --- | --- |
-| „A player with this name is already logged in” po zerwaniu połączenia | poczekaj, aż serwer zauważy utratę starego połączenia, albo wyrzuć gracza komendą `/kick` |
-| „This name is registered as …” | gracz musi wpisać nick z tą samą wielkością liter |
-| Klient ostrzega o zmienionym kluczu | porównaj odcisk z `/seamlessauth fingerprint`; jeśli serwer nie był instalowany od nowa, nie każ graczowi go potwierdzać |
-| „Too many attempts” | poczekaj 10 minut albo uruchom serwer ponownie |
+| "A player with this name is already logged in" after a lost connection | wait until the server notices that the old connection is gone, or remove the player with `/kick` |
+| "This name is registered as …" | the player must type the name with the same letter case |
+| The client warns about a changed key | compare the fingerprint with `/seamlessauth fingerprint`; if the server was not reinstalled, do not tell the player to confirm it |
+| "Too many attempts" | wait 10 minutes or restart the server |

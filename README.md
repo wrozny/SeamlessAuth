@@ -1,65 +1,65 @@
 # Seamless Auth
 
-Mod do Minecrafta (Forge 1.20.1), który dodaje logowanie hasłem na serwerach działających w trybie offline (`online-mode=false`). Bez niego każdy może tam wejść na dowolny nick.
+A Minecraft mod (Forge 1.20.1) that adds password login to servers running in offline mode (`online-mode=false`). Without it, anyone can join such a server under any name.
 
-| Gracz | Pierwsze wejście | Każde następne |
+| Player | First join | Every later join |
 | --- | --- | --- |
-| z modem | hasło powstaje samo i jest rejestrowane | logowanie automatyczne |
-| bez moda | `/register <hasło> <hasło>` | `/login <hasło>` |
+| with the mod | a password is generated and registered automatically | automatic login |
+| without the mod | `/register <password> <password>` | `/login <password>` |
 
-- **Do zalogowania gracz nic nie zrobi:** nie może chodzić, kopać, pisać na czacie ani ruszać ekwipunku.
-- **Nikt nie wyrzuci zalogowanego gracza**, wchodząc na jego nick.
-- **Serwer przechowuje tylko hashe haseł**, a klient z modem wysyła hasło zaszyfrowane.
-- **Operator odblokuje gracza**, który zgubił hasło: `/seamlessauth unlock <nick>`.
+- **Until they log in, players can do nothing:** no moving, digging, chatting or touching the inventory.
+- **Nobody can kick a logged-in player** by joining under the same name.
+- **The server stores only password hashes**, and a client with the mod sends the password encrypted.
+- **An operator can unlock a player** who lost their password: `/seamlessauth unlock <name>`.
 
-Mod nie wymaga innych modów. Powstał z myślą o paczce TerraFirmaGreg-Modern 0.13.21 (Forge 47.4.13).
+The mod does not need any other mods. It was made with the TerraFirmaGreg-Modern 0.13.21 modpack (Forge 47.4.13) in mind.
 
-> **Stan projektu:** mod działa na prawdziwym serwerze Forge 47.4.13, z klientem z modem i bez niego. Nie był jeszcze sprawdzony z całą paczką TerraFirmaGreg-Modern ani na serwerze z wieloma graczami. Przed użyciem przejdź [listę testów w grze](docs/PROJEKT.md#6-testy-w-prawdziwej-grze).
+> **Project status:** the mod works on a real Forge 47.4.13 server, for clients with and without the mod. It has not yet been tested with the full TerraFirmaGreg-Modern modpack or on a server with many players. Before relying on it, go through the [in-game test list](docs/DESIGN.md#6-in-game-tests).
 
-## Instalacja
+## Installation
 
-Potrzebujesz Minecrafta 1.20.1 z Forge 47. Ten sam plik `.jar` działa po obu stronach. Możesz go [zbudować samodzielnie](#budowanie) albo [pobrać z GitHub Actions](#gotowy-plik-z-github-actions).
+You need Minecraft 1.20.1 with Forge 47. The same `.jar` file works on both sides. You can [build it yourself](#building) or [download it from GitHub Actions](#prebuilt-file-from-github-actions).
 
-**Serwer**
+**Server**
 
-1. Wrzuć plik do folderu `mods/`.
-2. Ustaw `online-mode=false` w `server.properties`.
-3. Uruchom serwer. W logu powinno pojawić się `Seamless Auth: 0 accounts, server key fingerprint ...`.
-4. Zarejestruj najpierw nicki operatorów. Dalsze kroki, konfiguracja i kopie zapasowe są w [instrukcji operatora](docs/OPERATOR.md).
+1. Put the file in the `mods/` folder.
+2. Set `online-mode=false` in `server.properties`.
+3. Start the server. The log should show `Seamless Auth: 0 accounts, server key fingerprint ...`.
+4. Register the operators' names first. The next steps, configuration and backups are covered in the [operator guide](docs/OPERATOR.md).
 
-**Klient (opcjonalnie)**
+**Client (optional)**
 
-Wrzuć plik do folderu `mods/` w swojej instancji gry. Po aktualizacji paczki sprawdź, czy nadal tam jest.
+Put the file in the `mods/` folder of your game instance. After updating a modpack, check that it is still there.
 
-## Dla gracza z modem
+## For players with the mod
 
-Hasła są w pliku `seamlessauth/client/credentials.json` w folderze instancji. **Nie udostępniaj go i zrób jego kopię.** Przenosząc grę na inny komputer, skopiuj też ten plik.
+Passwords are stored in `seamlessauth/client/credentials.json` in the instance folder. **Do not share this file, and keep a backup of it.** When you move the game to another computer, copy this file too.
 
-| Komenda | Działanie |
+| Command | What it does |
 | --- | --- |
-| `/authclient password` | kopiuje hasło do schowka, żeby zalogować się z komputera bez moda |
-| `/authclient trust` | potwierdza nowy klucz albo adres serwera |
+| `/authclient password` | copies the password to the clipboard, so you can log in from a computer without the mod |
+| `/authclient trust` | confirms a new server key or address |
 
-Jeśli hasło powstało wcześniej bez moda, wpisz `/login <hasło>` jeszcze jeden raz. Mod je zapamięta.
+If you set your password earlier without the mod, type `/login <password>` one more time. The mod will remember it.
 
-## Budowanie
+## Building
 
-### Wymagania
+### Requirements
 
-- **JDK 17 lub 21**, np. [Eclipse Temurin](https://adoptium.net/temurin/releases/?version=17). Sprawdzisz to poleceniem `java -version`. Jeśli masz tylko 21, Gradle sam pobierze Javę 17 do kompilacji.
-- **Połączenie z internetem** przy pierwszym budowaniu. Gradle pobiera się sam, razem z Minecraftem i Forge.
-- **Około 4 GB wolnej pamięci RAM.**
+- **JDK 17 or 21**, for example [Eclipse Temurin](https://adoptium.net/temurin/releases/?version=17). Check with `java -version`. If you only have 21, Gradle downloads Java 17 for compilation by itself.
+- **An internet connection** for the first build. Gradle downloads itself, Minecraft and Forge.
+- **About 4 GB of free RAM.**
 
-### Krok po kroku
+### Step by step
 
-1. Pobierz kod i wejdź do jego folderu:
+1. Get the code and enter its folder:
 
    ```
    git clone https://github.com/wrozny/SeamlessAuth.git
    cd SeamlessAuth
    ```
 
-2. Zbuduj mod. To polecenie uruchamia też testy.
+2. Build the mod. This also runs the tests.
 
    Windows:
 
@@ -67,53 +67,53 @@ Jeśli hasło powstało wcześniej bez moda, wpisz `/login <hasło>` jeszcze jed
    .\gradlew.bat build
    ```
 
-   Linux i macOS:
+   Linux and macOS:
 
    ```
    ./gradlew build
    ```
 
-3. Gotowy mod to `build/libs/seamlessauth-forge-1.20.1-1.0.0.jar`.
+3. The finished mod is `build/libs/seamlessauth-forge-1.20.1-1.0.0.jar`.
 
-Pierwsze budowanie trwa kilka minut, następne dużo krócej. Nie używaj pliku z `build/devlibs/`, bo nie zadziała w grze.
+The first build takes a few minutes, later ones are much faster. Do not use the file from `build/devlibs/`: it does not work in the game.
 
-### Gotowy plik z GitHub Actions
+### Prebuilt file from GitHub Actions
 
-GitHub buduje mod po każdej zmianie, więc nie musisz nic instalować:
+GitHub builds the mod after every change, so you do not have to install anything:
 
-1. Otwórz zakładkę [Actions](https://github.com/wrozny/SeamlessAuth/actions) i wejdź w ostatnie udane uruchomienie **Build**.
-2. Pobierz `seamlessauth` z sekcji **Artifacts** i rozpakuj. W środku jest plik `.jar`.
+1. Open the [Actions](https://github.com/wrozny/SeamlessAuth/actions) tab and select the latest successful **Build** run.
+2. Download `seamlessauth` from the **Artifacts** section and unpack it. The `.jar` file is inside.
 
-Trzeba być zalogowanym na GitHubie.
+You must be signed in to GitHub. Files are kept for 7 days.
 
-### Uruchamianie z kodu
+### Running from source
 
-| Polecenie | Działanie |
+| Command | What it does |
 | --- | --- |
-| `gradlew runServer` | serwer testowy w `run/server` |
-| `gradlew runClient` | gra z modem w `run/client` |
-| `gradlew test` | same testy |
+| `gradlew runServer` | test server in `run/server` |
+| `gradlew runClient` | game with the mod in `run/client` |
+| `gradlew test` | tests only |
 
-Serwer za pierwszym razem się zatrzyma. Zaakceptuj EULA w `run/server/eula.txt`, ustaw `online-mode=false` w `run/server/server.properties` i uruchom go ponownie. Potem w grze połącz się z `localhost`.
+The server stops the first time. Accept the EULA in `run/server/eula.txt`, set `online-mode=false` in `run/server/server.properties` and start it again. Then connect to `localhost` in the game.
 
-### Gdy budowanie się nie udaje
+### If the build fails
 
-| Objaw | Co zrobić |
+| Symptom | What to do |
 | --- | --- |
-| `JAVA_HOME is not set` lub `Unsupported class file major version` | zainstaluj JDK 17 i ustaw na niego `JAVA_HOME` |
-| `Permission denied` przy `./gradlew` | `chmod +x gradlew` |
-| błąd pobierania | sprawdź internet, zaporę i VPN, potem uruchom `gradlew build --refresh-dependencies` |
-| brak pamięci | zamknij inne programy albo zmniejsz `-Xmx3G` w `gradle.properties` |
+| `JAVA_HOME is not set` or `Unsupported class file major version` | install JDK 17 and point `JAVA_HOME` to it |
+| `Permission denied` when running `./gradlew` | `chmod +x gradlew` |
+| download error | check your internet connection, firewall and VPN, then run `gradlew build --refresh-dependencies` |
+| out of memory | close other programs or lower `-Xmx3G` in `gradle.properties` |
 
-## Dokumentacja
+## Documentation
 
-- [Instrukcja operatora](docs/OPERATOR.md): konfiguracja, komendy, kopie zapasowe, typowe problemy
-- [Projekt i plan wdrożenia](docs/PROJEKT.md): przebieg logowania, kryptografia, zagrożenia, testy
-- [Publikacja na CurseForge](docs/CURSEFORGE.md)
-- [AGENTS.md](AGENTS.md): zasady dla rozwijających kod
+- [Operator guide](docs/OPERATOR.md): configuration, commands, backups, common problems
+- [Design](docs/DESIGN.md): login flow, cryptography, threats, tests
+- [Publishing on CurseForge](docs/CURSEFORGE.md)
+- [AGENTS.md](AGENTS.md): rules for people working on the code
 
-Mod nie szyfruje całego połączenia i nie przeszedł zewnętrznego audytu. Zobacz, [przed czym nie chroni](docs/OPERATOR.md#przed-czym-mod-nie-chroni).
+The mod does not encrypt the whole connection and has not had an external audit. See [what it does not protect against](docs/OPERATOR.md#what-the-mod-does-not-protect-against).
 
-## Współpraca i licencja
+## Contributing and license
 
-Mod jest na licencji [MIT](LICENSE): możesz go używać, zmieniać i rozpowszechniać, także w paczkach modów. Forki i pull requesty są mile widziane. Przed zmianami w kodzie przeczytaj [AGENTS.md](AGENTS.md).
+The mod is released under the [MIT](LICENSE) license: you may use, change and redistribute it, including in modpacks. Forks and pull requests are welcome. Read [AGENTS.md](AGENTS.md) before changing the code.

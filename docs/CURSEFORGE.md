@@ -1,24 +1,24 @@
-# Publikacja na CurseForge
+# Publishing on CurseForge
 
-Najpierw wykonaj [testy w prawdziwej grze](PROJEKT.md#6-testy-w-prawdziwej-grze).
+First run the [in-game tests](DESIGN.md#6-in-game-tests).
 
-## Przed zbudowaniem
+## Before building
 
-1. Na stronie projektu wybierz licencję **MIT**, tę samą co w `LICENSE` i `mods.toml`.
-2. Przy każdym wydaniu podnieś `mod_version` w `gradle.properties`.
+1. On the project page select the **MIT** license, the same as in `LICENSE` and `mods.toml`.
+2. Raise `mod_version` in `gradle.properties` for every release.
 
-## Formularz
+## Form
 
-- **Name:** Seamless Auth (nazwa ma być po angielsku, bez nazwy gry i numeru wersji)
-- **Plik:** `build/libs/seamlessauth-forge-1.20.1-1.0.0.jar`
-- **Loader i wersja:** Forge, 1.20.1, Java 17
-- **Środowisko:** serwer wymagany, klient opcjonalny
-- **Logo:** 400×400 px, własne, nie w formacie .webp
-- **Changelog:** wymagany przy każdym pliku
+- **Name:** Seamless Auth (the name should be in English, without the game name or version number)
+- **File:** `build/libs/seamlessauth-forge-1.20.1-1.0.0.jar`
+- **Loader and version:** Forge, 1.20.1, Java 17
+- **Environment:** server required, client optional
+- **Logo:** 400×400 px, your own, not in .webp format
+- **Changelog:** required for every file
 
-Opis musi zaczynać się po angielsku. Polski można dodać pod spodem.
+The description must start in English. Translations can be added below it.
 
-## Opis do wklejenia
+## Description to paste
 
 > **Seamless Auth** adds password protection to servers that run in offline mode, where anyone can otherwise join under any name.
 >
@@ -30,6 +30,6 @@ Opis musi zaczynać się po angielsku. Polski można dodać pod spodem.
 >
 > **Limits:** offline-mode connections are not encrypted. Passwords typed by players without the client mod can be read on the network; set `requireClientMod = true` to admit only players who have the mod. The mod has not had an external security audit.
 
-## Changelog do wklejenia
+## Changelog to paste
 
 > 1.0.0 – First release: `/register`, `/login`, automatic encrypted login with the client mod, and `/seamlessauth unlock`.
